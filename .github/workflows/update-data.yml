@@ -1,0 +1,115 @@
+name: Update election data
+
+# 每天檢查中選會是否有新場次、內政部村里界是否更新；有變動才重建、驗證、提交並重新部署。
+# 每月 1 日即使沒有變動也完整重建一次，以收錄中選會對既有資料的更正。
+on:
+  schedule:
+    - cron: "17 19 * * *"   # 每天 03:17（台灣時間）
+  workflow_dispatch:
+    inputs:
+      force:
+        description: "不論指紋是否變動都完整重建"
+        type: boolean
+        default: false
+
+permissions:
+  contents: write
+
+concurrency:
+  group: update-data
+  cancel-in-progress: false
+
+jobs:
+  update:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    outputs:
+      changed: ${{ steps.commit.outputs.changed }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: pip install requests==2.32.3
+
+      - name: Check upstream fingerprint
+        id: fp
+        run: |
+          python3 scripts/fingerprint.py > /tmp/fp.json
+          cat /tmp/fp.json
+          old=$(python3 -c "import json;d=json.load(open('web/data/fingerprint.json'));print(json.dumps({'cec':d['cec'],'boundary':d['boundary']}))" 2>/dev/null || echo none)
+          new=$(python3 -c "import json;print(json.dumps(json.load(open('/tmp/fp.json'))))")
+          if [ "$old" != "$new" ] || [ "${{ inputs.force }}" = "true" ] || [ "$(date -u +%d)" = "01" ]; then
+            echo "rebuild=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "rebuild=false" >> "$GITHUB_OUTPUT"
+            echo "上游資料沒有變動，略過重建。"
+          fi
+
+      - uses: actions/setup-node@v4
+        if: steps.fp.outputs.rebuild == 'true'
+        with:
+          node-version: "22"
+      - if: steps.fp.outputs.rebuild == 'true'
+        run: npm ci --no-audit --no-fund
+
+      - name: Village boundaries (latest from MOI, fallback to taiwan-atlas 2021)
+        if: steps.fp.outputs.rebuild == 'true'
+        id: bnd
+        run: |
+          mkdir -p .cache
+          if python3 scripts/update_boundaries.py .cache/moi .cache/villages.topo.json > .cache/bnd.txt; then
+            echo "file=.cache/villages.topo.json" >> "$GITHUB_OUTPUT"
+            echo "version=$(tail -1 .cache/bnd.txt)" >> "$GITHUB_OUTPUT"
+          else
+            echo "::warning::無法取得內政部最新村里界，改用 taiwan-atlas 2021.9.20"
+            (cd .cache && npm pack taiwan-atlas@2021.9.20 --silent && tar xzf taiwan-atlas-2021.9.20.tgz)
+            echo "file=.cache/package/villages-10t.json" >> "$GITHUB_OUTPUT"
+            echo "version=taiwan-atlas 2021.9.20" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Fetch CEC data
+        if: steps.fp.outputs.rebuild == 'true'
+        run: python3 scripts/fetch_cec.py .cache/cec
+
+      - name: Build and validate
+        if: steps.fp.outputs.rebuild == 'true'
+        run: python3 scripts/build_data.py .cache/cec "${{ steps.bnd.outputs.file }}" "${{ steps.bnd.outputs.version }}"
+
+      - name: Commit changes
+        id: commit
+        run: |
+          if [ "${{ steps.fp.outputs.rebuild }}" != "true" ]; then echo "changed=false" >> "$GITHUB_OUTPUT"; exit 0; fi
+          if git diff --quiet -- web/data/g web/data/meta.json web/data/villages.topo.json docs/validation.md; then
+            changed=false; echo "資料與上次相同，只更新指紋。"
+          else
+            changed=true
+          fi
+          CHANGED=$changed python3 - <<'EOF'
+          import json, os, datetime
+          fp = json.load(open("/tmp/fp.json"))
+          try:
+              old = json.load(open("web/data/fingerprint.json"))
+          except FileNotFoundError:
+              old = {}
+          fp["updated"] = datetime.date.today().isoformat() if os.environ["CHANGED"] == "true" else old.get("updated", "")
+          json.dump(fp, open("web/data/fingerprint.json", "w"), indent=1)
+          EOF
+          git add web/data docs/validation.md
+          if ! git diff --cached --quiet; then
+            git config user.name "github-actions[bot]"
+            git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+            git commit -m "Update election data ($(date -u +%Y-%m-%d))"
+            git push
+          fi
+          echo "changed=$changed" >> "$GITHUB_OUTPUT"
+
+  deploy:
+    needs: update
+    if: needs.update.outputs.changed == 'true'
+    permissions:
+      contents: read
+      pages: write
+      id-token: write
+    uses: ./.github/workflows/pages.yml

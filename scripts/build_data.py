@@ -1,6 +1,8 @@
 """把中選會原始資料整理成網頁用的精簡 JSON，並做交叉驗證。
 
-用法: python3 scripts/build_data.py <cec_cache_dir> <villages-10t.json>
+用法: python3 scripts/build_data.py <cec_cache_dir> <村里界 topojson> [界線版本說明]
+（場次清單讀取 cec_cache_dir/elections.json，由 fetch_cec.py 產生）
+驗證未通過時以非零狀態結束，自動化流程據此停止發布。
 輸出:
   web/data/villages.topo.json   村里界（內政部村里界圖，經 taiwan-atlas 簡化）
   web/data/meta.json            場次、候選人、驗證結果
@@ -16,9 +18,10 @@ import shutil
 import sys
 
 sys.path.insert(0, os.path.dirname(__file__))
-from elections import ELECTIONS, GROUPS  # noqa: E402
 
 CACHE, ATLAS = sys.argv[1], sys.argv[2]
+BOUNDARY_VERSION = sys.argv[3] if len(sys.argv) > 3 else "taiwan-atlas 2021.9.20"
+MIN_MATCH_RATE = 0.90  # 任一場次村里對應率低於此值即視為失敗
 ROOT = os.path.join(os.path.dirname(__file__), "..")
 OUT = os.path.join(ROOT, "web", "data")
 
@@ -112,18 +115,22 @@ def main():
         p = g["properties"]
         g["id"] = p["COUNTYCODE"]
         g["properties"] = {"c": tw(p["COUNTYNAME"])}
-    del atlas["objects"]["nation"]
+    atlas["objects"].pop("nation", None)
     os.makedirs(os.path.join(OUT, "g"), exist_ok=True)
     with open(os.path.join(OUT, "villages.topo.json"), "w", encoding="utf-8") as f:
         json.dump(atlas, f, ensure_ascii=False, separators=(",", ":"))
 
-    meta = {"groups": [], "elections": {}, "source": "中央選舉委員會 選舉資料庫 https://db.cec.gov.tw/"}
+    disc = json.load(open(os.path.join(CACHE, "elections.json"), encoding="utf-8"))
+    ELECTIONS, GROUPS = disc["elections"], disc["groups"]
+    failures = []
+    meta = {"groups": [], "elections": {}, "boundary": BOUNDARY_VERSION,
+            "source": "中央選舉委員會 選舉資料庫 https://db.cec.gov.tw/"}
     report = ["# 資料交叉驗證報告", "",
               "自動產生（scripts/build_data.py）。每一場次做三項檢查：",
               "1. 投開票所加總 vs. 中選會公布的**縣市層級**各候選人得票（tickets/C）",
               "2. 投開票所加總 vs. 中選會公布的**村里層級**選舉人數、投票數（profiles/L）",
-              "3. 村里名稱對應到內政部村里界圖（2021 版）的比例（以選舉人數加權）", "",
-              "第 1 項所有場次、所有縣市皆一致。第 2 項有兩處中選會自身資料的不一致（已人工查證）：",
+              f"3. 村里名稱對應到內政部村里界圖（{BOUNDARY_VERSION}）的比例（以選舉人數加權）", "",
+              "第 1 項若有不符，自動化流程會停止發布。第 2 項已知有兩處中選會自身資料的不一致（已人工查證）：",
               "- 2004 總統・臺北縣五股鄉五股村：村里層級選舉人數 3,220，為該村投開票所加總（1,610）的兩倍，疑為村里層級重複計算。",
               "- 2006 高雄市長：全市投開票所加總與村里層級加總皆為選舉人 1,140,110、投票數 774,490，"
               "與縣市層級完全相同，但個別村里分配不同；本專案採投開票所層級資料（投開票所所屬村里）。", ""]
@@ -134,12 +141,14 @@ def main():
 
     for gkey, elist in by_group.items():
         gout = {"cities": {}, "v": {}, "t": {}, "unmatched": []}
-        # 2022 嘉義市長選舉延期為重行選舉：以重行選舉取代
-        replaced = set()
-        if any(e["key"] == "C2_2022CY" for e in elist):
-            replaced.add(("C2_2022", "嘉義市"))
+        # 同一屆內同一縣市有多場選舉時（例如 2022 嘉義市長重行選舉），以較晚者為準
+        latest = {}
         for e in elist:
-            root = os.path.join(CACHE, e["key"])
+            for a in load(os.path.join(CACHE, e["theme"], "areas_C.json.gz"))["00_000_00_000_0000"]:
+                if e["date"] >= latest.get(tw(a["area_name"]), ("", ""))[0]:
+                    latest[tw(a["area_name"])] = (e["date"], e["key"])
+        for e in elist:
+            root = os.path.join(CACHE, e["theme"])
             areas = load(os.path.join(root, "areas_C.json.gz"))["00_000_00_000_0000"]
             tC = load(os.path.join(root, "tickets_C.json.gz"))
             cityC = {}
@@ -155,7 +164,8 @@ def main():
             ecount["codeagree"] = 0
             for a in areas:
                 prv, city, cname = a["prv_code"], a["city_code"], a["area_name"]
-                if (e["key"], tw(cname)) in replaced:
+                if latest[tw(cname)][1] != e["key"]:
+                    notes.append(f"{tw(cname)}：改用同屆較晚的 {latest[tw(cname)][1]}")
                     continue
                 fn = f"{prv}_{city}_00_000_0000"
                 pD = load(os.path.join(root, f"profiles_D_{fn}.json.gz"))
@@ -165,6 +175,7 @@ def main():
                 if not (pD and pL and pT and tT):
                     print("MISSING", e["key"], cname, file=sys.stderr)
                     checks.append(f"| {cname} | 資料缺漏 | | |")
+                    failures.append(f"{e['name']} {cname} 資料缺漏")
                     continue
                 towns = {r["dept_code"]: r["area_name"] for rows in pD.values() for r in rows}
                 # 中選會部分舊資料中，投開票所層級的鄉鎮代碼與鄉鎮名稱表不一致（例如 2004 年臺東市記為 000）。
@@ -207,6 +218,8 @@ def main():
                         ssum[n] += x
                 off = cityC.get((prv, city), {})
                 diff1 = sum(abs(ssum[n] - off.get(n, 0)) for n in cnos)
+                if diff1:
+                    failures.append(f"{e['name']} {cname} 投開票所加總與縣市得票不符（差 {diff1}）")
                 # 投開票所
                 vsum = collections.defaultdict(lambda: [0, 0])
                 for rows in pT.values():
@@ -250,6 +263,8 @@ def main():
                 checks.append(f"| {tw(cname)} | {'✔' if diff1 == 0 else '✘ 差 ' + str(diff1)} | "
                               f"{'✔' if diff2 == 0 else '✘ 差 ' + str(diff2)} | {nvm}/{nv} |")
             rate = ecount["matched"] / ecount["elig"] if ecount["elig"] else 0
+            if rate < MIN_MATCH_RATE:
+                failures.append(f"{e['name']} 村里對應率 {rate:.2%} 低於 {MIN_MATCH_RATE:.0%}")
             meta["elections"][e["key"]] = dict(name=e["name"], date=e["date"], group=gkey,
                                                stations=ecount["stations"], electors=ecount["elig"],
                                                match_rate=round(rate, 4),
@@ -269,13 +284,16 @@ def main():
         with open(os.path.join(OUT, "g", f"{gkey}.json"), "w", encoding="utf-8") as f:
             json.dump(gout, f, ensure_ascii=False, separators=(",", ":"))
 
-    order = list(GROUPS)
-    meta["groups"].sort(key=lambda g: order.index(g["key"]))
+    meta["groups"].sort(key=lambda g: (g["kind"], meta["elections"][g["elections"][0]]["date"]))
     with open(os.path.join(OUT, "meta.json"), "w", encoding="utf-8") as f:
         json.dump(meta, f, ensure_ascii=False, indent=1)
     os.makedirs(os.path.join(ROOT, "docs"), exist_ok=True)
     with open(os.path.join(ROOT, "docs", "validation.md"), "w", encoding="utf-8") as f:
         f.write("\n".join(report) + "\n")
+    if failures:
+        print("VALIDATION FAILED:\n  " + "\n  ".join(failures), file=sys.stderr)
+        sys.exit(1)
+    print("validation passed")
 
 
 if __name__ == "__main__":

@@ -33,7 +33,7 @@ cd web && python3 -m http.server 8000
 | 項目 | 來源 |
 |---|---|
 | 票數 | 中選會選舉資料庫 `db.cec.gov.tw/static/elections/data/{profiles,tickets}/ELC/{P0,C1,C2}/…/T/…json`（投開票所層級） |
-| 村里界 | 內政部國土測繪中心「村里界圖(TWD97經緯度)」，經 [taiwan-atlas](https://github.com/dkaoster/taiwan-atlas) 2021.9.20 版簡化（MIT） |
+| 村里界 | 內政部國土測繪中心「村里界圖(TWD97經緯度)」（自動取最新版；後備：[taiwan-atlas](https://github.com/dkaoster/taiwan-atlas) 2021.9.20，MIT） |
 | 底圖 | 國土測繪中心 WMTS（EMAP01／EMAP／EMAP12／PHOTO2）、OpenStreetMap |
 
 處理流程（`scripts/`）：
@@ -53,19 +53,52 @@ cd web && python3 -m http.server 8000
    - 2014 年以後，名稱對應的結果與「中選會代碼＝內政部村里代碼」的一致率 ≥ 99.99%。
    - 全國總票數與中選會公告相符，例如 2024 年：賴清德 5,586,019、侯友宜 4,671,021、柯文哲 3,690,466。
 
-重建資料：
+## 自動收錄與維護
+
+`.github/workflows/update-data.yml` 每天 03:17（台灣時間）自動執行：
+
+1. **檢查上游是否變動**（`scripts/fingerprint.py`）
+   - 中選會 `ELC_P0／C1／C2` 場次清單：新選舉的開票資料上線（`has_data` 變為真）就會觸發。
+   - 政府資料開放平臺「村里界圖」（資料集 7438）的更新日期。
+   - 沒有變動就結束；每月 1 日或手動執行時勾選 `force`，則一律完整重建，以收錄中選會對既有資料的更正。
+2. **自動探索場次**（`scripts/elections.py`）：不寫死 theme_id。收錄 2004 年以後的總統、直轄市長、縣市長選舉；
+   相距 400 天內的地方選舉併為同一屆；同屆同一縣市有多場時（例如重行選舉）採較晚者。
+3. **更新村里界**（`scripts/update_boundaries.py`）：從資料開放平臺 API 取得下載網址，
+   以 mapshaper 簡化並合併出鄉鎮、縣市界。取得失敗時改用 taiwan-atlas 2021 版。
+4. **下載、重建、驗證**：任一縣市的投開票所加總與中選會縣市得票不符、資料缺漏，
+   或任一場次村里對應率低於 90%，流程就會失敗，**不會提交也不會發布**。GitHub 會寄信通知儲存庫擁有者。
+5. **提交並部署**：資料有變動才提交到分支，並呼叫 `pages.yml` 重新部署 GitHub Pages。
+
+手動觸發：在 GitHub 的 Actions 頁面選擇「Update election data」，按「Run workflow」。
+
+### 需要人工處理的情況
+
+- **新的選舉類型或政黨**：陣營歸類寫在 `scripts/build_data.py` 的 `bloc()` 與 `web/app.js` 的 `CAMP`。
+  若出現新的主要政黨，或要納入其他選舉類型（例如立委），需要修改程式。
+- **中選會網站改版**：API 路徑改變時，流程會失敗並寄信通知，需要調整 `fetch_cec.py`。
+- **驗證失敗**：先看 Actions 的執行紀錄與 `docs/validation.md`，判斷是中選會資料錯誤還是程式需要調整。
+
+## 在本機重建資料
 
 ```bash
+npm ci
 python3 scripts/fetch_cec.py .cache/cec
-npm pack taiwan-atlas@2021.9.20 && tar xzf taiwan-atlas-2021.9.20.tgz
-python3 scripts/build_data.py .cache/cec package/villages-10t.json
+python3 scripts/update_boundaries.py .cache/moi .cache/villages.topo.json
+python3 scripts/build_data.py .cache/cec .cache/villages.topo.json "內政部村里界圖"
+```
+
+若無法取得內政部檔案，可改用 taiwan-atlas：
+
+```bash
+(cd .cache && npm pack taiwan-atlas@2021.9.20 && tar xzf taiwan-atlas-2021.9.20.tgz)
+python3 scripts/build_data.py .cache/cec .cache/package/villages-10t.json
 ```
 
 ## 已知限制
 
 - **精細度到村里，不到「鄰」**：中選會只公布投開票所層級的票數，沒有鄰的票數。也沒有投開票所座標，
   所以本專案以村里面量呈現，投開票所明細列在點擊後的資訊欄。
-- **村里界為 2021 年版本**：較早年份已合併、分割或更名的村里，以及 2022 年以後新設的村里，無法對應到現行界線。
+- **村里界只有一個版本**（自動更新為最新版）：曾合併、分割或更名的舊村里無法對應到現行界線。
   依選舉人數加權，對應率為 96.9%–100%（各場次數字見網頁「資料來源與方法說明」），
   對應不到的票數仍計入鄉鎮市區層級。
 - **縣市長選舉的比較**：各縣市參選陣營不同。例如 2014 年台北市民進黨未提名、2014 與 2018 年柯文哲以無黨籍參選，

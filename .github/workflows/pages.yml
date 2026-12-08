@@ -5,6 +5,7 @@ on:
     branches: [main, master, claude/amazing-clarke-6xc2mx]
     paths: ["web/**", ".github/workflows/pages.yml"]
   workflow_dispatch:
+  workflow_call:   # 由 update-data.yml 在資料更新後呼叫
 
 permissions:
   contents: read
@@ -23,6 +24,8 @@ jobs:
       url: ${{ steps.deployment.outputs.page_url }}
     steps:
       - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.ref }}   # 取分支最新提交（含剛由自動更新推送的資料）
       - uses: actions/configure-pages@v5
       - uses: actions/upload-pages-artifact@v3
         with:

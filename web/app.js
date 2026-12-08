@@ -337,7 +337,10 @@
     const rows = Object.entries(S.meta.elections).map(([k, e]) =>
       `<tr><td>${e.name}</td><td>${fmt(e.stations)}</td><td>${pct(e.match_rate)}</td><td>${e.city_check_ok ? "✔" : "✘"}</td></tr>`).join("");
     $("matchInfo").innerHTML = `<table><tr><th>場次</th><th>投開票所</th><th>村里對應率*</th><th>縣市總數核對</th></tr>${rows}</table>
-      <p>* 以選舉人數加權，能對應到 2021 年村里界的比例。完整驗證報告見 <code>docs/validation.md</code>。</p>`;
+      <p>* 以選舉人數加權，能對應到目前使用之村里界（${S.meta.boundary || "taiwan-atlas 2021.9.20"}）的比例。完整驗證報告見 <code>docs/validation.md</code>。</p>`;
+    fetchJSON("data/fingerprint.json").then((fp) => {
+      if (fp.updated) $("matchInfo").insertAdjacentHTML("beforeend", `<p>資料最後更新：${fp.updated}（每日自動檢查中選會與內政部資料）</p>`);
+    }).catch(() => {});
   }
 
   // ------------------------------------------------------------ 啟動

@@ -1,0 +1,8 @@
+{
+  "name": "electiontw",
+  "private": true,
+  "description": "Build tooling for the Taiwan party-lean map",
+  "devDependencies": {
+    "mapshaper": "^0.6.102"
+  }
+}

@@ -1,6 +1,7 @@
 """下載中選會選舉資料庫的原始 JSON（含投開票所層級），快取為 .json.gz。
 
 用法: python3 scripts/fetch_cec.py [cache_dir]
+場次由 elections.discover() 自動探索，清單寫入 cache_dir/elections.json。
 每一場次、每一縣市下載：
   profiles/D  鄉鎮市區名稱
   profiles/L  村里名稱與村里層級統計（用於交叉驗證）
@@ -18,7 +19,7 @@ from concurrent.futures import ThreadPoolExecutor
 import requests
 
 sys.path.insert(0, os.path.dirname(__file__))
-from elections import ELECTIONS  # noqa: E402
+from elections import discover  # noqa: E402
 
 BASE = "https://db.cec.gov.tw/static/elections/data"
 CACHE = sys.argv[1] if len(sys.argv) > 1 else os.path.join(os.path.dirname(__file__), "..", ".cache", "cec")
@@ -51,7 +52,7 @@ def get(url, path):
 
 def fetch_election(e):
     sub, th = e["subject"], e["theme"]
-    root = os.path.join(CACHE, e["key"])
+    root = os.path.join(CACHE, e["theme"])
     areas = get(f"{BASE}/areas/ELC/{sub}/00/{th}/C/00_000_00_000_0000.json", os.path.join(root, "areas_C.json.gz"))
     cities = [(a["prv_code"], a["city_code"], a["area_name"]) for a in areas["00_000_00_000_0000"]]
     get(f"{BASE}/tickets/ELC/{sub}/00/{th}/C/00_000_00_000_0000.json", os.path.join(root, "tickets_C.json.gz"))
@@ -64,8 +65,12 @@ def fetch_election(e):
 
 
 def main():
+    elections, groups, _ = discover(S)
+    os.makedirs(CACHE, exist_ok=True)
+    with open(os.path.join(CACHE, "elections.json"), "w", encoding="utf-8") as f:
+        json.dump(dict(elections=elections, groups=groups), f, ensure_ascii=False, indent=1)
     all_jobs = []
-    for e in ELECTIONS:
+    for e in elections:
         jobs, cities = fetch_election(e)
         print(e["key"], e["name"], len(cities), "縣市", flush=True)
         all_jobs += jobs
