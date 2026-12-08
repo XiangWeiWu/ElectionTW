@@ -339,7 +339,7 @@
     $("matchInfo").innerHTML = `<table><tr><th>場次</th><th>投開票所</th><th>村里對應率*</th><th>縣市總數核對</th></tr>${rows}</table>
       <p>* 以選舉人數加權，能對應到目前使用之村里界（${S.meta.boundary || "taiwan-atlas 2021.9.20"}）的比例。完整驗證報告見 <code>docs/validation.md</code>。</p>`;
     fetchJSON("data/fingerprint.json").then((fp) => {
-      if (fp.updated) $("matchInfo").insertAdjacentHTML("beforeend", `<p>資料最後更新：${fp.updated}（總統、縣市長選舉後自動檢查中選會資料）</p>`);
+      if (fp.updated) $("matchInfo").insertAdjacentHTML("beforeend", `<p>資料最後更新：${fp.updated}</p>`);
     }).catch(() => {});
   }
 

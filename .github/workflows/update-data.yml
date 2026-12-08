@@ -1,14 +1,12 @@
 name: Update election data
 
-# 只在選舉後的時段檢查中選會是否有新資料，有變動才重建、驗證、提交並重新部署。
-#   總統選舉：西元年 % 4 == 0 的 1–2 月（例如 2028、2032）
-#   縣市長選舉：西元年 % 4 == 2 的 11–12 月（例如 2030、2034）
-# 時段內每天只抓三個小清單比對指紋，沒有新資料就結束，不會下載全部資料。
-# 另外：使用者把新的村里界 zip 推送到 boundaries/ 時，或在 Actions 頁面手動執行時，也會重建。
+# 目前為手動模式：不排程執行。有選舉時到 Actions 頁面 →「Update election data」→「Run workflow」。
+# 流程會檢查中選會是否有新資料，有變動才重建、驗證、提交並重新部署。
+# 推送新的村里界 zip 到 boundaries/ 時也會執行。
+# 若要恢復自動排程，可加回：
+#   schedule:
+#     - cron: "17 19 * 1,2,11,12 *"   # 每天 03:17（台灣時間），配合下方的選舉年判斷
 on:
-  schedule:
-    - cron: "17 19 * 1,2,11,12 *"   # 選舉時段：每天 03:17（台灣時間；年份另行判斷）
-    - cron: "41 20 1 * *"           # 每月 1 日：維持排程不被 GitHub 停用（見 keepalive）
   push:
     paths: ["boundaries/**"]
   workflow_dispatch:
@@ -26,28 +24,7 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
-  # 公開儲存庫若 60 天沒有任何活動，GitHub 會自動停用排程。
-  # 每月檢查一次：最後一次提交已超過 45 天，就更新 .github/keepalive 並提交，讓排程維持啟用。
-  keepalive:
-    if: github.event.schedule == '41 20 1 * *'
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v4
-      - run: |
-          last=$(git log -1 --format=%ct)
-          age=$(( ( $(date +%s) - last ) / 86400 ))
-          echo "距離上次提交 $age 天"
-          if [ "$age" -ge 45 ]; then
-            date -u +%Y-%m-%d > .github/keepalive
-            git config user.name "github-actions[bot]"
-            git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-            git add .github/keepalive
-            git commit -m "Keep scheduled data update enabled"
-            git push
-          fi
-
   update:
-    if: github.event.schedule != '41 20 1 * *'
     runs-on: ubuntu-latest
     timeout-minutes: 60
     outputs:
@@ -63,7 +40,7 @@ jobs:
       - name: Check upstream fingerprint
         id: fp
         run: |
-          # 排程觸發時，只在選舉年的選舉後時段繼續
+          # 排程觸發時（目前未啟用），只在選舉年的選舉後時段繼續
           if [ "${{ github.event_name }}" = "schedule" ]; then
             y=$(TZ=Asia/Taipei date +%Y); m=$(TZ=Asia/Taipei date +%-m)
             if ! { { [ "$m" -le 2 ] && [ $((y % 4)) -eq 0 ]; } || { [ "$m" -ge 11 ] && [ $((y % 4)) -eq 2 ]; }; }; then
