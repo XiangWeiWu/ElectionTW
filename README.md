@@ -33,7 +33,7 @@ cd web && python3 -m http.server 8000
 | 項目 | 來源 |
 |---|---|
 | 票數 | 中選會選舉資料庫 `db.cec.gov.tw/static/elections/data/{profiles,tickets}/ELC/{P0,C1,C2}/…/T/…json`（投開票所層級） |
-| 村里界 | 內政部國土測繪中心「村里界圖(TWD97經緯度)」（自動取最新版；後備：[taiwan-atlas](https://github.com/dkaoster/taiwan-atlas) 2021.9.20，MIT） |
+| 村里界 | 內政部國土測繪中心「村里界圖(TWD97經緯度)」（手動放入 `boundaries/`；未提供時用[taiwan-atlas](https://github.com/dkaoster/taiwan-atlas) 2021.9.20，MIT） |
 | 底圖 | 國土測繪中心 WMTS（EMAP01／EMAP／EMAP12／PHOTO2）、OpenStreetMap |
 
 處理流程（`scripts/`）：
@@ -55,26 +55,38 @@ cd web && python3 -m http.server 8000
 
 ## 自動收錄與維護
 
-`.github/workflows/update-data.yml` 每天 03:17（台灣時間）自動執行：
+`.github/workflows/update-data.yml` 只在選舉後的時段自動執行：
 
-1. **檢查上游是否變動**（`scripts/fingerprint.py`）
-   - 中選會 `ELC_P0／C1／C2` 場次清單：新選舉的開票資料上線（`has_data` 變為真）就會觸發。
-   - 政府資料開放平臺「村里界圖」（資料集 7438）的更新日期。
-   - 沒有變動就結束；每月 1 日或手動執行時勾選 `force`，則一律完整重建，以收錄中選會對既有資料的更正。
+| 選舉 | 執行時段 |
+|---|---|
+| 總統（每 4 年，1 月投票） | 西元年除以 4 餘 0 的 1–2 月，例如 2028、2032 |
+| 縣市長（每 4 年，11 月底投票） | 西元年除以 4 餘 2 的 11–12 月，例如 2030、2034 |
+
+兩種選舉相隔 2 年交錯，所以每 2 年會有一個執行時段。時段內每天台灣時間 03:17 檢查一次：
+
+1. **檢查是否有新資料**（`scripts/fingerprint.py`）：只下載中選會 `ELC_P0／C1／C2` 三個小清單，
+   比對新選舉的開票資料是否已上線（`has_data`）。沒有就結束。
 2. **自動探索場次**（`scripts/elections.py`）：不寫死 theme_id。收錄 2004 年以後的總統、直轄市長、縣市長選舉；
    相距 400 天內的地方選舉併為同一屆；同屆同一縣市有多場時（例如重行選舉）採較晚者。
-3. **更新村里界**（`scripts/update_boundaries.py`）：從資料開放平臺 API 取得下載網址，
-   以 mapshaper 簡化並合併出鄉鎮、縣市界。取得失敗時改用 taiwan-atlas 2021 版。
-4. **下載、重建、驗證**：任一縣市的投開票所加總與中選會縣市得票不符、資料缺漏，
+3. **下載、重建、驗證**：任一縣市的投開票所加總與中選會縣市得票不符、資料缺漏，
    或任一場次村里對應率低於 90%，流程就會失敗，**不會提交也不會發布**。GitHub 會寄信通知儲存庫擁有者。
-5. **提交並部署**：資料有變動才提交到分支，並呼叫 `pages.yml` 重新部署 GitHub Pages。
+4. **提交並部署**：資料有變動才提交，並呼叫 `pages.yml` 重新部署 GitHub Pages。
 
-手動觸發：在 GitHub 的 Actions 頁面選擇「Update election data」，按「Run workflow」。
+其他觸發方式：
+
+- **更新村里界**：把內政部村里界 zip 推送到 `boundaries/`（步驟見 [`boundaries/README.md`](boundaries/README.md)），會自動重建。
+  沒有提供 zip 時使用 taiwan-atlas 2021 版。
+- **手動執行**：Actions 頁面 →「Update election data」→「Run workflow」。勾選 `force` 會完整重建，
+  可用來收錄中選會對舊資料的更正，或在時段外補抓（例如選舉延期）。
+
+**維持排程啟用**：公開儲存庫 60 天沒有活動時，GitHub 會自動停用排程。流程每月 1 日檢查一次，
+若最後一次提交已超過 45 天，就提交一個 `.github/keepalive` 日期檔。GitHub 停用排程前會寄信通知；
+若排程仍被停用，到 Actions 頁面按「Enable workflow」即可。
 
 ### 需要人工處理的情況
 
-- **新的選舉類型或政黨**：陣營歸類寫在 `scripts/build_data.py` 的 `bloc()` 與 `web/app.js` 的 `CAMP`。
-  若出現新的主要政黨，或要納入其他選舉類型（例如立委），需要修改程式。
+- **新的主要政黨或選舉制度改變**：陣營歸類寫在 `scripts/build_data.py` 的 `bloc()` 與 `web/app.js` 的 `CAMP`；
+  選舉類型與時段寫在 `scripts/elections.py` 與 `update-data.yml`。
 - **中選會網站改版**：API 路徑改變時，流程會失敗並寄信通知，需要調整 `fetch_cec.py`。
 - **驗證失敗**：先看 Actions 的執行紀錄與 `docs/validation.md`，判斷是中選會資料錯誤還是程式需要調整。
 
@@ -83,7 +95,7 @@ cd web && python3 -m http.server 8000
 ```bash
 npm ci
 python3 scripts/fetch_cec.py .cache/cec
-python3 scripts/update_boundaries.py .cache/moi .cache/villages.topo.json
+python3 scripts/update_boundaries.py .cache/moi .cache/villages.topo.json boundaries/村里界_TWD97經緯度.zip
 python3 scripts/build_data.py .cache/cec .cache/villages.topo.json "內政部村里界圖"
 ```
 
@@ -98,7 +110,7 @@ python3 scripts/build_data.py .cache/cec .cache/package/villages-10t.json
 
 - **精細度到村里，不到「鄰」**：中選會只公布投開票所層級的票數，沒有鄰的票數。也沒有投開票所座標，
   所以本專案以村里面量呈現，投開票所明細列在點擊後的資訊欄。
-- **村里界只有一個版本**（自動更新為最新版）：曾合併、分割或更名的舊村里無法對應到現行界線。
+- **村里界只有一個版本**（以 `boundaries/` 內最新的檔案為準）：曾合併、分割或更名的舊村里無法對應到現行界線。
   依選舉人數加權，對應率為 96.9%–100%（各場次數字見網頁「資料來源與方法說明」），
   對應不到的票數仍計入鄉鎮市區層級。
 - **縣市長選舉的比較**：各縣市參選陣營不同。例如 2014 年台北市民進黨未提名、2014 與 2018 年柯文哲以無黨籍參選，
