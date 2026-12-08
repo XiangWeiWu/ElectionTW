@@ -30,5 +30,7 @@ jobs:
       - uses: actions/upload-pages-artifact@v4
         with:
           path: web
+      # 上傳後立即部署偶爾會找不到剛上傳的檔案（"No artifacts named github-pages"），稍候再部署
+      - run: sleep 20
       - id: deployment
         uses: actions/deploy-pages@v4
