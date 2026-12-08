@@ -1,0 +1,281 @@
+{
+ "groups": [
+  {
+   "kind": "P",
+   "label": "2004 總統",
+   "key": "P2004",
+   "elections": [
+    "P2004"
+   ]
+  },
+  {
+   "kind": "P",
+   "label": "2008 總統",
+   "key": "P2008",
+   "elections": [
+    "P2008"
+   ]
+  },
+  {
+   "kind": "P",
+   "label": "2012 總統",
+   "key": "P2012",
+   "elections": [
+    "P2012"
+   ]
+  },
+  {
+   "kind": "P",
+   "label": "2016 總統",
+   "key": "P2016",
+   "elections": [
+    "P2016"
+   ]
+  },
+  {
+   "kind": "P",
+   "label": "2020 總統",
+   "key": "P2020",
+   "elections": [
+    "P2020"
+   ]
+  },
+  {
+   "kind": "P",
+   "label": "2024 總統",
+   "key": "P2024",
+   "elections": [
+    "P2024"
+   ]
+  },
+  {
+   "kind": "L",
+   "label": "2005/06 縣市長",
+   "key": "L2005",
+   "elections": [
+    "C2_2005",
+    "C1_2006"
+   ]
+  },
+  {
+   "kind": "L",
+   "label": "2009/10 縣市長",
+   "key": "L2009",
+   "elections": [
+    "C2_2009",
+    "C1_2010"
+   ]
+  },
+  {
+   "kind": "L",
+   "label": "2014 縣市長",
+   "key": "L2014",
+   "elections": [
+    "C1_2014",
+    "C2_2014"
+   ]
+  },
+  {
+   "kind": "L",
+   "label": "2018 縣市長",
+   "key": "L2018",
+   "elections": [
+    "C1_2018",
+    "C2_2018"
+   ]
+  },
+  {
+   "kind": "L",
+   "label": "2022 縣市長",
+   "key": "L2022",
+   "elections": [
+    "C1_2022",
+    "C2_2022",
+    "C2_2022CY"
+   ]
+  },
+  {
+   "kind": "L",
+   "label": "2026 縣市長",
+   "key": "L2026",
+   "elections": [
+    "C1_2026",
+    "C2_2026"
+   ]
+  }
+ ],
+ "elections": {
+  "P2004": {
+   "name": "第11任總統副總統選舉",
+   "date": "2004-03-20",
+   "group": "P2004",
+   "stations": 13749,
+   "electors": 16507179,
+   "match_rate": 0.9699,
+   "city_check_ok": true
+  },
+  "P2008": {
+   "name": "第12任總統副總統選舉",
+   "date": "2008-03-22",
+   "group": "P2008",
+   "stations": 14401,
+   "electors": 17321622,
+   "match_rate": 0.9787,
+   "city_check_ok": true
+  },
+  "P2012": {
+   "name": "第13任總統副總統選舉",
+   "date": "2012-01-14",
+   "group": "P2012",
+   "stations": 14806,
+   "electors": 18086455,
+   "match_rate": 0.983,
+   "city_check_ok": true
+  },
+  "P2016": {
+   "name": "第14任總統副總統選舉",
+   "date": "2016-01-16",
+   "group": "P2016",
+   "stations": 15582,
+   "electors": 18782991,
+   "match_rate": 0.985,
+   "city_check_ok": true
+  },
+  "P2020": {
+   "name": "第15任總統副總統選舉",
+   "date": "2020-01-11",
+   "group": "P2020",
+   "stations": 17226,
+   "electors": 19311105,
+   "match_rate": 0.995,
+   "city_check_ok": true
+  },
+  "P2024": {
+   "name": "第16任總統副總統選舉",
+   "date": "2024-01-13",
+   "group": "P2024",
+   "stations": 17795,
+   "electors": 19548531,
+   "match_rate": 0.9928,
+   "city_check_ok": true
+  },
+  "C2_2005": {
+   "name": "94年縣市長選舉",
+   "date": "2005-12-03",
+   "group": "L2005",
+   "stations": 12081,
+   "electors": 13645079,
+   "match_rate": 0.969,
+   "city_check_ok": true
+  },
+  "C1_2006": {
+   "name": "95年直轄市長選舉",
+   "date": "2006-12-09",
+   "group": "L2005",
+   "stations": 2197,
+   "electors": 3148544,
+   "match_rate": 0.9948,
+   "city_check_ok": true
+  },
+  "C2_2009": {
+   "name": "98年縣市長選舉",
+   "date": "2009-12-05",
+   "group": "L2009",
+   "stations": 6384,
+   "electors": 7051039,
+   "match_rate": 0.9831,
+   "city_check_ok": true
+  },
+  "C1_2010": {
+   "name": "99年直轄市長選舉",
+   "date": "2010-11-27",
+   "group": "L2009",
+   "stations": 8355,
+   "electors": 10663545,
+   "match_rate": 0.9773,
+   "city_check_ok": true
+  },
+  "C1_2014": {
+   "name": "103年直轄市長選舉",
+   "date": "2014-11-29",
+   "group": "L2014",
+   "stations": 9666,
+   "electors": 12709746,
+   "match_rate": 0.9812,
+   "city_check_ok": true
+  },
+  "C2_2014": {
+   "name": "103年縣市長選舉",
+   "date": "2014-11-29",
+   "group": "L2014",
+   "stations": 5893,
+   "electors": 5801610,
+   "match_rate": 0.9904,
+   "city_check_ok": true
+  },
+  "C1_2018": {
+   "name": "107年直轄市長選舉",
+   "date": "2018-11-24",
+   "group": "L2018",
+   "stations": 9897,
+   "electors": 13202863,
+   "match_rate": 0.9966,
+   "city_check_ok": true
+  },
+  "C2_2018": {
+   "name": "107年縣市長選舉",
+   "date": "2018-11-24",
+   "group": "L2018",
+   "stations": 5990,
+   "electors": 5899639,
+   "match_rate": 0.9917,
+   "city_check_ok": true
+  },
+  "C1_2022": {
+   "name": "111年直轄市長選舉",
+   "date": "2022-11-26",
+   "group": "L2022",
+   "stations": 11224,
+   "electors": 13273346,
+   "match_rate": 0.9925,
+   "city_check_ok": true
+  },
+  "C2_2022": {
+   "name": "111年縣市長選舉",
+   "date": "2022-11-26",
+   "group": "L2022",
+   "stations": 6232,
+   "electors": 5694425,
+   "match_rate": 0.9937,
+   "city_check_ok": true
+  },
+  "C2_2022CY": {
+   "name": "111年嘉義市長重行選舉",
+   "date": "2022-12-18",
+   "group": "L2022",
+   "stations": 193,
+   "electors": 214130,
+   "match_rate": 1.0,
+   "city_check_ok": true
+  },
+  "C1_2026": {
+   "name": "115年直轄市長選舉",
+   "date": "2026-11-28",
+   "group": "L2026",
+   "stations": 11629,
+   "electors": 13662260,
+   "match_rate": 0.9753,
+   "city_check_ok": true
+  },
+  "C2_2026": {
+   "name": "115年縣市長選舉",
+   "date": "2026-11-28",
+   "group": "L2026",
+   "stations": 6619,
+   "electors": 5913768,
+   "match_rate": 0.9914,
+   "city_check_ok": true
+  }
+ },
+ "source": "中央選舉委員會 選舉資料庫 https://db.cec.gov.tw/"
+}

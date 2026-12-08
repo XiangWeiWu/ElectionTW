@@ -1,0 +1,95 @@
+<!DOCTYPE html>
+<html lang="zh-Hant-TW">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>台灣政黨傾向地圖 · 村里／投開票所層級 2004–2026</title>
+<link rel="stylesheet" href="vendor/leaflet.css">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<aside id="panel">
+  <header>
+    <h1>台灣政黨傾向地圖</h1>
+    <p class="sub">總統與縣市長選舉 · 投開票所 → 村里 · 2004–2026</p>
+  </header>
+
+  <section>
+    <div class="seg" id="kindSeg">
+      <button data-kind="P" class="on">總統選舉</button>
+      <button data-kind="L">縣市長選舉</button>
+      <button data-kind="A">全部（依時間）</button>
+    </div>
+    <div class="timeline">
+      <input type="range" id="tl" min="0" max="0" value="0" step="1">
+      <div id="tlLabels"></div>
+    </div>
+    <div class="row">
+      <strong id="curLabel"></strong>
+      <button id="play" title="自動播放">▶ 播放</button>
+    </div>
+  </section>
+
+  <section>
+    <label>呈現方式
+      <select id="mode">
+        <option value="win">領先陣營（有效票）</option>
+        <option value="elec">全體選舉人結構（含未投票）</option>
+        <option value="share">單一陣營得票率</option>
+        <option value="swing">與前一次同類選舉比較（得票率變化）</option>
+        <option value="turnout">投票率</option>
+      </select>
+    </label>
+    <label id="blocWrap" hidden>陣營
+      <select id="bloc">
+        <option value="K">藍營（國民黨）</option>
+        <option value="D">綠營（民進黨）</option>
+        <option value="T">白營（民眾黨）</option>
+        <option value="O">無黨籍及其他</option>
+      </select>
+    </label>
+    <label>空間單位
+      <select id="level">
+        <option value="v">村里（投開票所加總）</option>
+        <option value="t">鄉鎮市區</option>
+      </select>
+    </label>
+    <label class="chk"><input type="checkbox" id="camp"> 泛藍／泛綠歸類（親民黨、新黨→藍；時代力量、台聯、台灣基進→綠）</label>
+    <label>色塊不透明度 <input type="range" id="opacity" min="0.1" max="1" step="0.05" value="0.6"></label>
+  </section>
+
+  <section>
+    <div id="legend"></div>
+  </section>
+
+  <section>
+    <input id="search" list="placeList" placeholder="搜尋村里，例如：大安區龍淵里" autocomplete="off">
+    <datalist id="placeList"></datalist>
+  </section>
+
+  <section id="info">
+    <p class="hint">將滑鼠移到地圖上檢視村里；點擊可查看各投開票所明細與歷年變化。</p>
+  </section>
+
+  <section class="notes">
+    <details>
+      <summary>資料來源與方法說明</summary>
+      <ul>
+        <li>選舉資料：<a href="https://db.cec.gov.tw/" target="_blank" rel="noopener">中央選舉委員會 選舉資料庫</a>投開票所層級公開資料。</li>
+        <li>村里界：內政部國土測繪中心「村里界圖(TWD97經緯度)」，經 <a href="https://github.com/dkaoster/taiwan-atlas" target="_blank" rel="noopener">taiwan-atlas</a>（2021 版）簡化。</li>
+        <li>底圖：國土測繪中心臺灣通用電子地圖（WMTS）、OpenStreetMap。</li>
+        <li>陣營依候選人<em>推薦政黨</em>歸類；無黨籍（即使為政黨支持者）一律灰色。總統選舉以總統候選人（非副手）之政黨為準。</li>
+        <li>中選會資料中每一投開票所隸屬一個村里；跨村里設置的投開票所，其票數全數計入其所屬村里，故部分小村里會「無資料」。</li>
+        <li>舊村里若在 2021 年前已合併、分割或更名，無法對應到現行村里界，該票數不出現在村里圖，但仍計入「鄉鎮市區」層級。各場次對應率見下方。</li>
+      </ul>
+      <div id="matchInfo"></div>
+    </details>
+  </section>
+</aside>
+<main id="map"></main>
+
+<script src="vendor/leaflet.js"></script>
+<script src="vendor/topojson-client.min.js"></script>
+<script src="app.js"></script>
+</body>
+</html>
