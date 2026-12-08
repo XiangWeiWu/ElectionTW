@@ -27,7 +27,7 @@ jobs:
         with:
           ref: ${{ github.ref }}   # 取分支最新提交（含剛由自動更新推送的資料）
       - uses: actions/configure-pages@v5
-      - uses: actions/upload-pages-artifact@v3
+      - uses: actions/upload-pages-artifact@v4
         with:
           path: web
       - id: deployment
