@@ -5,6 +5,7 @@
   - cec：ELC_P0/C1/C2 清單中「全國、有資料、2004 年後」各場次的 theme_id 與投票日。
     新選舉開票資料上線（has_data 變為真）時就會改變。
   - boundary：儲存庫 boundaries/ 目錄內手動放入的村里界 zip；沒有則為 "none"。
+  - camp：data/candidate_blocs.csv（無黨籍候選人實質陣營）的雜湊；修改後需重建資料與模型。
 """
 import glob
 import hashlib
@@ -28,4 +29,6 @@ for z in zips:
     with open(z, "rb") as f:
         for chunk in iter(lambda: f.read(1 << 20), b""):
             h.update(chunk)
-print(json.dumps({"cec": cec, "boundary": h.hexdigest()[:16] if zips else "none"}))
+camp_path = os.path.join(ROOT, "data", "candidate_blocs.csv")
+camp = hashlib.sha256(open(camp_path, "rb").read()).hexdigest()[:16] if os.path.exists(camp_path) else "none"
+print(json.dumps({"cec": cec, "boundary": h.hexdigest()[:16] if zips else "none", "camp": camp}))

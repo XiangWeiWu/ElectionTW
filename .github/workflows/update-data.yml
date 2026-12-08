@@ -2,13 +2,13 @@ name: Update election data
 
 # 目前為手動模式：不排程執行。有選舉時到 Actions 頁面 →「Update election data」→「Run workflow」。
 # 流程會檢查中選會是否有新資料，有變動才重建、驗證、提交並重新部署。
-# 推送新的村里界 zip 到 boundaries/ 時也會執行。
+# 推送新的村里界 zip 到 boundaries/、或修改 data/candidate_blocs.csv（無黨籍候選人陣營）時也會執行。
 # 若要恢復自動排程，可加回：
 #   schedule:
 #     - cron: "17 19 * 1,2,11,12 *"   # 每天 03:17（台灣時間），配合下方的選舉年判斷
 on:
   push:
-    paths: ["boundaries/**"]
+    paths: ["boundaries/**", "data/candidate_blocs.csv"]
   workflow_dispatch:
     inputs:
       force:
@@ -35,7 +35,7 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: "3.12"
-      - run: pip install requests==2.32.3 numpy==2.5.3 scipy==1.18.1
+      - run: pip install requests==2.32.3 numpy==2.5.3 scipy==1.18.1 h3==4.5.1 shapely==2.2.0
 
       - name: Check upstream fingerprint
         id: fp
@@ -51,8 +51,8 @@ jobs:
           fi
           python3 scripts/fingerprint.py > /tmp/fp.json
           cat /tmp/fp.json
-          old=$(python3 -c "import json;d=json.load(open('web/data/fingerprint.json'));print(json.dumps({'cec':d['cec'],'boundary':d['boundary']}))" 2>/dev/null || echo none)
-          new=$(python3 -c "import json;print(json.dumps(json.load(open('/tmp/fp.json'))))")
+          old=$(python3 -c "import json;d=json.load(open('web/data/fingerprint.json'));d.pop('updated',None);print(json.dumps(d,sort_keys=True))" 2>/dev/null || echo none)
+          new=$(python3 -c "import json;print(json.dumps(json.load(open('/tmp/fp.json')),sort_keys=True))")
           if [ "$old" != "$new" ] || [ "${{ inputs.force }}" = "true" ]; then
             echo "rebuild=true" >> "$GITHUB_OUTPUT"
           else
@@ -96,6 +96,10 @@ jobs:
         if: steps.fp.outputs.rebuild == 'true'
         run: python3 scripts/build_data.py .cache/cec "${{ steps.bnd.outputs.file }}" "${{ steps.bnd.outputs.version }}"
 
+      - name: Map villages to H3 hexagons
+        if: steps.fp.outputs.rebuild == 'true'
+        run: python3 scripts/build_hex.py
+
       - name: Estimate party lean model
         if: steps.fp.outputs.rebuild == 'true'
         run: python3 scripts/model_lean.py --validate
@@ -104,7 +108,7 @@ jobs:
         id: commit
         run: |
           if [ "${{ steps.fp.outputs.rebuild }}" != "true" ]; then echo "changed=false" >> "$GITHUB_OUTPUT"; exit 0; fi
-          if git diff --quiet -- web/data/g web/data/meta.json web/data/villages.topo.json web/data/lean.json docs/validation.md; then
+          if git diff --quiet -- web/data/g web/data/meta.json web/data/villages.topo.json web/data/lean.json web/data/hex.json docs/validation.md; then
             changed=false; echo "資料與上次相同，只更新指紋。"
           else
             changed=true

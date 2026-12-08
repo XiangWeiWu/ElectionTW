@@ -10,6 +10,7 @@
   docs/validation.md            交叉驗證報告
 """
 import collections
+import csv
 import gzip
 import json
 import os
@@ -64,6 +65,25 @@ def bloc(party):
     if p == "台灣民眾黨":
         return "T"
     return "O"  # 其他政黨與無黨籍（灰色）
+
+
+# 無黨籍候選人的實質陣營（人工查證，見 data/candidate_blocs.csv）
+# 每筆：(年, 縣市, 姓名) → (陣營, 是否納入模型)。模型只採用單一陣營支持的情形；
+# 跨陣營聯合推薦（例如 2014 柯文哲由民進黨支持）只用於網頁的「陣營歸類」顯示。
+def load_camp():
+    path = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "data", "candidate_blocs.csv")
+    out = {}
+    if os.path.exists(path):
+        with open(path, encoding="utf-8") as f:
+            for r in csv.DictReader(f):
+                assert r["camp"] in ("K", "D", "T", "O"), r
+                assert r["model"] in ("Y", "N"), r
+                out[(r["year"], tw(r["county"]), r["candidate"].strip())] = (r["camp"], 1 if r["model"] == "Y" else 0)
+    return out
+
+
+CAMP = load_camp()
+CAMP_USED = set()
 
 
 PUA = re.compile("[\ue000-\uf8ff]")
@@ -213,6 +233,14 @@ def main():
                     "name": tw(cname), "election": e["key"],
                     "cands": [[cands[n][0], cands[n][1], bloc(cands[n][1]), n] for n in cnos],
                 }
+                # 候選人欄位：[姓名, 推薦政黨, 嚴格陣營, 號次, 實質陣營或 None, 是否納入模型]
+                for c in gout["cities"][ckey]["cands"]:
+                    ck = (e["date"][:4], tw(cname), c[0])
+                    if ck in CAMP:
+                        CAMP_USED.add(ck)
+                        c += list(CAMP[ck])
+                    else:
+                        c += [None, 0]
                 cn = norm_county(cname)
                 # 驗證 1：縣市加總
                 ssum = collections.Counter()
@@ -308,6 +336,9 @@ def main():
         with open(os.path.join(OUT, "g", f"{gkey}.json"), "w", encoding="utf-8") as f:
             json.dump(gout, f, ensure_ascii=False, separators=(",", ":"))
 
+    missing = set(CAMP) - CAMP_USED
+    if missing:
+        failures.append(f"data/candidate_blocs.csv 有對應不到候選人的列：{sorted(missing)}")
     meta["groups"].sort(key=lambda g: (g["kind"], meta["elections"][g["elections"][0]]["date"]))
     with open(os.path.join(OUT, "meta.json"), "w", encoding="utf-8") as f:
         json.dump(meta, f, ensure_ascii=False, indent=1)

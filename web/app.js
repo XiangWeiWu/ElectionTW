@@ -34,6 +34,7 @@
       { maxZoom: 19, attribution: '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors' }),
   };
   bases["臺灣通用電子地圖（灰階）"].addTo(map);
+  window.twmap = map; // 方便於瀏覽器主控台除錯
 
   // 色塊放在中間圖層，透明的道路／地名圖層疊在色塊之上，避免色塊遮蔽道路與河流
   map.createPane("choro").style.zIndex = 380;
@@ -87,7 +88,8 @@
     return g;
   }
 
-  function blocOf(cand) { // cand = [name, party, bloc, no]
+  function blocOf(cand) { // cand = [姓名, 政黨, 嚴格陣營, 號次, 實質陣營, 是否納入模型]
+    if (S.camp && cand[4]) return cand[4];          // 查證過的無黨籍候選人（data/candidate_blocs.csv）
     if (S.camp && CAMP[cand[1]]) return CAMP[cand[1]];
     return cand[2];
   }
@@ -101,7 +103,7 @@
   }
 
   function units(g) {
-    if (S.level === "v") return Object.fromEntries(Object.entries(g.vagg).map(([id, r]) => [id, summarize(g, r.k, r.x)]));
+    if (S.level !== "t") return Object.fromEntries(Object.entries(g.vagg).map(([id, r]) => [id, summarize(g, r.k, r.x)]));
     const out = {};
     for (const [id, r] of Object.entries(g.t)) out[id] = summarize(g, r.k, r.x);
     return out;
@@ -240,11 +242,18 @@
 
   async function refreshLean() {
     S.leanData = await getLean();
-    if (S.level !== "v") { S.level = "v"; $("level").value = "v"; }
+    if (S.level === "t") { S.level = "v"; $("level").value = "v"; }
     buildTimeline();
     const year = S.leanData.years[S.yi];
     $("curLabel").textContent = `${year} 年 政黨傾向估計`;
     if (map.hasLayer(tLayer)) map.removeLayer(tLayer);
+    if (S.level === "h") {
+      if (map.hasLayer(vLayer)) map.removeLayer(vLayer);
+      await hexRefresh(); legend();
+      if (S.selected) select(S.selected, true);
+      return;
+    }
+    if (map.hasLayer(hexLayer)) map.removeLayer(hexLayer);
     if (!map.hasLayer(vLayer)) vLayer.addTo(map);
     vLayer.eachLayer((l) => {
       const col = leanStyle(leanAt(l.feature.id, S.yi));
@@ -255,9 +264,161 @@
     if (S.selected) select(S.selected, true);
   }
 
+  // ------------------------------------------------------------ 六角網格（H3）
+  // 村里資料預先以面積比例分配到 H3 解析度 8 的六角格（scripts/build_hex.py），
+  // 前端依縮放層級把格子往上合併成較粗的解析度，再把村里數值依權重加總。
+  // 假設：村里內選舉人在面積上均勻分布（areal weighting）。
+  const hexLayer = L.layerGroup();
+  let HEX = null;
+  const hexAgg = { sig: null, res: null, cells: null };
+  const getHex = () => (HEX = HEX || fetchJSON("data/hex.json"));
+  // 縮放層級 → H3 解析度（平均格面積：5≈253、6≈36、7≈5.2、8≈0.74 km²）
+  const resForZoom = (z) => (z <= 8 ? 5 : z <= 9 ? 6 : z <= 11 ? 7 : 8);
+  const AREA = { 5: 252.9, 6: 36.13, 7: 5.161, 8: 0.7373 };
+
+  function nearestPresKey(year) { // 模型模式下作為選舉人數權重的總統選舉
+    let best = null;
+    for (const g of S.meta.groups) {
+      if (g.kind !== "P") continue;
+      const d = Math.abs(+firstDate(g).slice(0, 4) - year);
+      if (!best || d < best[0]) best = [d, g.key];
+    }
+    return best[1];
+  }
+
+  async function hexCompute(res) {
+    const hx = await getHex();
+    hx.parents = hx.parents || {};
+    if (!hx.parents[res]) hx.parents[res] = hx.cells.map((c) => (res === hx.res ? c : h3.cellToParent(c, res)));
+    const P = hx.parents[res];
+    const out = new Map();
+    const acc = (c) => {
+      let a = out.get(c);
+      if (!a) { a = { elig: 0, voted: 0, valid: 0, invalid: 0, b: { K: 0, D: 0, T: 0, O: 0 }, p: null, lw: {}, ls: {}, nv: 0 }; out.set(c, a); }
+      return a;
+    };
+    if (isLean()) {
+      const year = S.leanData.years[S.yi];
+      const gv = (await getGroup(nearestPresKey(year))).vagg;
+      for (const [vid, idx] of Object.entries(hx.v)) {
+        const e = leanAt(vid, S.yi), r = gv[vid];
+        if (!e || !r) continue;
+        const w = r.x[0] / idx.length;
+        for (const i of idx) {
+          const a = acc(P[i]);
+          a.elig += w; a.nv += 1 / idx.length;
+          for (const [b, v] of Object.entries(e)) { a.lw[b] = (a.lw[b] || 0) + w; a.ls[b] = (a.ls[b] || 0) + w * v; }
+        }
+      }
+      for (const a of out.values()) {
+        a.e = {};
+        for (const b of Object.keys(a.lw)) if (a.lw[b] > 0) a.e[b] = a.ls[b] / a.lw[b];
+      }
+    } else {
+      for (const [vid, idx] of Object.entries(hx.v)) {
+        const s = cur.units[vid];
+        if (!s) continue;
+        const w = 1 / idx.length, q = cur.prev[vid];
+        for (const i of idx) {
+          const a = acc(P[i]);
+          a.nv += w;
+          for (const k of ["elig", "voted", "valid", "invalid"]) a[k] += w * s[k];
+          for (const b in a.b) a.b[b] += w * s.b[b];
+          if (q) {
+            a.p = a.p || { elig: 0, voted: 0, valid: 0, invalid: 0, b: { K: 0, D: 0, T: 0, O: 0 } };
+            for (const k of ["elig", "voted", "valid", "invalid"]) a.p[k] += w * q[k];
+            for (const b in a.p.b) a.p.b[b] += w * q.b[b];
+          }
+        }
+      }
+      for (const a of out.values()) {
+        a.nonvote = Math.max(0, a.elig - a.voted);
+        if (a.p) a.p.nonvote = Math.max(0, a.p.elig - a.p.voted);
+      }
+    }
+    for (const [c, a] of out) {
+      a.ll = h3.cellToLatLng(c);
+      const dens = a.elig / AREA[res]; // 每平方公里選舉人
+      a.op = Math.max(0.25, Math.min(1, (Math.log10(Math.max(dens, 1)) - 0.7) / 2.6));
+    }
+    return out;
+  }
+
+  async function hexRefresh() {
+    if (!map.hasLayer(hexLayer)) hexLayer.addTo(map);
+    const res = resForZoom(map.getZoom());
+    const sig = isLean() ? `lean|${S.yi}|${res}` : `${cur.gm.key}|${cur.pgm ? cur.pgm.key : ""}|${S.camp}|${res}`;
+    if (hexAgg.sig !== sig) {
+      hexAgg.cells = await hexCompute(res);
+      hexAgg.sig = sig; hexAgg.res = res;
+    }
+    for (const a of hexAgg.cells.values()) {
+      a.col = isLean() ? leanStyle(Object.keys(a.e).length ? a.e : null) : styleFor(a.elig ? a : null, a.p);
+    }
+    hexDraw();
+  }
+
+  function hexDraw() {
+    hexLayer.clearLayers();
+    if (!hexAgg.cells) return;
+    const bnd = map.getBounds().pad(0.25);
+    const dens = $("hexDensity").checked;
+    for (const [c, a] of hexAgg.cells) {
+      if (!a.col || !bnd.contains(a.ll)) continue;
+      const poly = L.polygon(h3.cellToBoundary(c), {
+        renderer, fillColor: a.col, fillOpacity: S.opacity * (dens ? a.op : 1), weight: 0.3, color: "#ffffff",
+      });
+      poly.hex = c;
+      poly.on("mouseover", () => { if (!S.selected) $("info").innerHTML = hexInfo(c, a); poly.setStyle({ weight: 2, color: "#111" }); });
+      poly.on("mouseout", () => poly.setStyle({ weight: 0.3, color: "#ffffff" }));
+      poly.on("click", () => { S.selected = null; $("info").innerHTML = hexInfo(c, a, true); });
+      hexLayer.addLayer(poly);
+    }
+  }
+
+  function hexInfo(c, a, detail) {
+    const res = h3.getResolution(c);
+    let h = `<h3>六角格（H3 解析度 ${res}，約 ${AREA[res] >= 10 ? AREA[res].toFixed(0) : AREA[res].toFixed(1)} km²）</h3>`;
+    h += `<div class="meta">涵蓋約 ${a.nv.toFixed(a.nv < 10 ? 1 : 0)} 個村里的面積比例・估計選舉人 ${fmt(Math.round(a.elig))}</div>`;
+    if (isLean()) {
+      h += `<table><tr><th>陣營</th><th>${S.leanData.years[S.yi]} 年估計</th></tr>${Object.entries(a.e).map(([b, v]) =>
+        `<tr><td><span class="dot" style="background:${C[b]}"></span>${BLOC_NAME[b]}</td><td>${pct(v)}</td></tr>`).join("")}</table>`;
+    } else if (a.elig) {
+      const s = { elig: a.elig, voted: a.voted, valid: a.valid, invalid: a.invalid, nonvote: a.nonvote,
+        b: Object.fromEntries(Object.entries(a.b).map(([k, v]) => [k, Math.round(v)])) };
+      s.invalid = Math.round(s.invalid); s.nonvote = Math.round(s.nonvote);
+      h += `<div class="meta">${cur.gm.label}・投票率 ${pct(a.voted / a.elig)}</div>${bar(s)}${blocTable(s)}`;
+    }
+    if (detail) {
+      // 列出貢獻最多的村里
+      getHex().then((hx) => {
+        const P = hx.parents[res], list = [];
+        for (const [vid, idx] of Object.entries(hx.v)) {
+          const k = idx.filter((i) => P[i] === c).length;
+          if (k) list.push([vid, k / idx.length]);
+        }
+        list.sort((x, y) => y[1] - x[1]);
+        const el = $("hexVill");
+        if (el) el.innerHTML = list.slice(0, 15).map(([vid, f]) => {
+          const l = featById[vid];
+          return l ? `<a href="#" data-v="${vid}">${nameOf(l.feature)}</a>（${pct(f, 0)}）` : "";
+        }).join("、") + (list.length > 15 ? `…等 ${list.length} 個` : "");
+        if (el) el.querySelectorAll("a").forEach((x) => x.onclick = (ev) => { ev.preventDefault(); select(featById[x.dataset.v].feature); });
+      });
+      h += `<div class="trend"><div class="legend-title">此格涵蓋的村里（括號為該村里面積落在此格的比例）</div><div id="hexVill">計算中…</div></div>`;
+    } else h += `<p class="hint">點擊可列出此格涵蓋的村里。</p>`;
+    return h;
+  }
+
+  map.on("zoomend moveend", () => {
+    if (S.level !== "h" || !hexAgg.cells) return;
+    if (resForZoom(map.getZoom()) !== hexAgg.res) hexRefresh().then(legend); else hexDraw();
+  });
+
   async function refresh() {
     loading.style.display = "block";
-    $("level").disabled = isLean();
+    $("hexDensityWrap").hidden = S.level !== "h";
+    $("level").querySelector('option[value="t"]').disabled = isLean();
     if (isLean()) { await refreshLean(); loading.style.display = "none"; return; }
     buildTimeline();
     const gm = curGroup();
@@ -265,6 +426,14 @@
     const g = await getGroup(gm.key);
     const pg = S.mode === "swing" && prevGroup() ? await getGroup(prevGroup().key) : null;
     cur = { g, gm, units: units(g), prev: pg ? units(pg) : {}, pgm: pg ? prevGroup() : null };
+    if (S.level === "h") {
+      for (const l of [vLayer, tLayer]) if (map.hasLayer(l)) map.removeLayer(l);
+      await hexRefresh(); legend();
+      if (S.selected) select(S.selected, true);
+      loading.style.display = "none";
+      return;
+    }
+    if (map.hasLayer(hexLayer)) map.removeLayer(hexLayer);
     const layer = S.level === "v" ? vLayer : tLayer;
     const other = S.level === "v" ? tLayer : vLayer;
     if (map.hasLayer(other)) map.removeLayer(other);
@@ -300,6 +469,7 @@
     if (S.mode === "lean") h = `<div class="legend-title">模型估計的政黨傾向（正常票）：傾向最高的陣營；深淺＝與第二名的差距（&lt;5%、5–15%、15–30%、≥30%）。白營自 2019 年起估計。方法見 docs/model.md。</div>` + cats(["K", "D", "T"], [0.35, 0.55, 0.78, 1]);
     if (S.mode === "leanshare") h = `<div class="legend-title">模型估計：${BLOC_NAME[S.bloc]} 在一般選舉中可期待的有效票得票率</div>` + ramp(C[S.bloc] || "#555555", ["0%", "35%", "≥70%"]);
     if (S.mode === "turnout") h = `<div class="legend-title">投票率</div>` + ramp("#5b21b6", ["40%", "65%", "≥90%"]);
+    if (S.level === "h") h += `<div class="legend-title" style="margin-top:6px">六角網格：H3 解析度 ${resForZoom(map.getZoom())}（放大地圖會自動細分）。村里數值依面積比例分配到格子後加總${isLean() ? "，以選舉人數加權平均" : ""}。${$("hexDensity").checked ? "透明度反映選舉人密度（越淡越稀疏）。" : ""}</div>`;
     h += `<div class="lg-row" style="margin-top:6px"><span class="sw" style="background:transparent;border:1px solid #9ca3af"></span>無資料（無投開票所、未舉行或無法對應）</div>`;
     el.innerHTML = h;
   }
@@ -461,9 +631,11 @@
     };
     $("bloc").onchange = (e) => { S.bloc = e.target.value; refresh(); };
     $("level").onchange = (e) => { S.level = e.target.value; S.selected = null; refresh(); };
+    $("hexDensity").onchange = () => { if (S.level === "h") hexDraw(); };
     $("camp").onchange = (e) => { S.camp = e.target.checked; refresh(); };
     $("opacity").oninput = (e) => {
       S.opacity = +e.target.value;
+      if (S.level === "h") { hexDraw(); return; }
       (S.level === "v" ? vLayer : tLayer).eachLayer((l) => { if (l.options.fillOpacity > 0) l.setStyle({ fillOpacity: S.opacity }); });
     };
     $("play").onclick = () => {
@@ -480,7 +652,7 @@
       const g = S.topo.objects.villages.geometries.find((x) => (x.properties.c + x.properties.t + x.properties.v).replace(/臺/g, "台").includes(q)
         || (x.properties.t + x.properties.v).replace(/臺/g, "台") === q);
       if (!g) return;
-      if (S.level !== "v") { S.level = "v"; $("level").value = "v"; refresh(); }
+      if (S.level === "t") { S.level = "v"; $("level").value = "v"; refresh(); }
       const l = featById[g.id];
       map.fitBounds(l.getBounds(), { maxZoom: 15 });
       select(l.feature);

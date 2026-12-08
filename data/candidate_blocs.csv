@@ -1,0 +1,12 @@
+year,county,candidate,camp,model,basis,source
+2014,台北市,柯文哲,T,N,無黨籍；民進黨未提名並支持（在野大聯盟），後於2019年創立台灣民眾黨。屬聯合推薦，模型不採用以免混入綠營支持型態,https://www.storm.mg/article/36063
+2018,台北市,柯文哲,T,Y,無黨籍；與國民黨丁守中、民進黨姚文智三方競爭，2019年創立台灣民眾黨,https://news.pts.org.tw/article/394094
+2022,台北市,黃珊珊,T,Y,無黨籍；台灣民眾黨支持參選，與藍綠候選人三方競爭,https://www.cna.com.tw/news/aipl/202208280018.aspx https://www.mirrormedia.mg/story/20221127pol003
+2026,新竹市,高虹安,T,N,無黨籍；2024年退出民眾黨，2026年國民黨未提名、藍白共同支持。屬聯合推薦，模型不採用,https://news.ebc.net.tw/news/politics/583083 https://www.cna.com.tw/news/aipl/202611280129.aspx
+2009,花蓮縣,傅崐萁,K,Y,原國民黨籍，未獲提名自行參選遭開除；國民黨另提名杜麗華。泛藍票合計,https://news.pts.org.tw/article/465420 https://www.cna.com.tw/news/aloc/202212270292.aspx
+2014,花蓮縣,傅崐萁,K,Y,無黨籍尋求連任（申請回國民黨未果）；國民黨另提名蔡啟塔；後恢復國民黨籍,https://news.pts.org.tw/article/465420
+2014,花蓮縣,徐榛蔚,K,Y,傅崐萁配偶，同時登記參選；後為國民黨籍花蓮縣長,https://news.tvbs.com.tw/local/553835
+2018,苗栗縣,徐定禎,D,Y,無黨籍；民進黨不提名、徵召支持（蔡英文輔選），2022年以民進黨籍參選,https://www.cna.com.tw/news/aloc/201710130147.aspx
+2022,苗栗縣,鍾東錦,K,Y,原國民黨籍，未獲提名自行參選遭開除；國民黨另提名謝福弘。泛藍票合計,https://news.pts.org.tw/article/609954 https://www.taiwannews.com.tw/ch/news/4731955
+2026,嘉義縣,吳品叡,K,N,無黨籍；國民黨禮讓不提名並整合藍白支持（在野大聯盟）。屬聯合推薦，模型不採用,https://udn.com/news/story/124652/9529417
+2026,花蓮縣,魏嘉賢,K,Y,出身國民黨，因違紀自行參選議員遭撤銷黨籍；國民黨另提名游淑貞,https://udn.com/news/story/124652/9373521
