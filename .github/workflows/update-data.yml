@@ -52,7 +52,7 @@ jobs:
         with:
           node-version: "22"
       - if: steps.fp.outputs.rebuild == 'true'
-        run: npm ci --no-audit --no-fund
+        run: npm install --no-audit --no-fund
 
       - name: Village boundaries (latest from MOI, fallback to taiwan-atlas 2021)
         if: steps.fp.outputs.rebuild == 'true'
