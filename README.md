@@ -14,7 +14,7 @@
 cd web && python3 -m http.server 8000
 ```
 
-開啟 http://localhost:8000 。也可直接將 `web/` 部署到 GitHub Pages 等靜態主機。
+開啟(https://xiangweiwu.github.io/ElectionTW/) 。也可直接將 `web/` 部署到 GitHub Pages 等靜態主機。
 
 功能：
 - **時間軸／播放**：總統、縣市長或全部選舉依時間切換。
