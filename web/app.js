@@ -55,7 +55,9 @@
   loading.id = "loading";
   loading.textContent = "載入中…";
 
-  const fetchJSON = (u) => fetch(u).then((r) => { if (!r.ok) throw new Error(u); return r.json(); });
+  const fetchJSON = (u) => fetch(u, { cache: "no-cache" })
+    .catch((e) => { throw new Error(`無法連線取得 ${u}（${e.message}）`); })
+    .then((r) => { if (!r.ok) throw new Error(`${u} 回應 HTTP ${r.status}`); return r.json(); });
 
   async function getGroup(key) {
     if (!S.groups[key]) S.groups[key] = fetchJSON(`data/g/${key}.json`).then(prepGroup);
@@ -345,5 +347,12 @@
     buildLayers(); wire(); matchInfo(); refresh();
     // 背景預先載入其他場次，讓時間軸切換更順暢
     meta.groups.reduce((p, g) => p.then(() => getGroup(g.key)), Promise.resolve());
-  }).catch((e) => { loading.textContent = "資料載入失敗：" + e.message; });
+  }).catch((e) => {
+    console.error(e);
+    loading.style.display = "block";
+    loading.style.maxWidth = "80%";
+    loading.textContent = (location.protocol === "file:"
+      ? "請透過網頁伺服器開啟（例如 python3 -m http.server），瀏覽器不允許以 file:// 直接讀取資料。"
+      : "資料載入失敗：") + e.message;
+  });
 })();
