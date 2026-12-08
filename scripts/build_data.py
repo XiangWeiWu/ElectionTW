@@ -133,7 +133,10 @@ def main():
               "第 1 項若有不符，自動化流程會停止發布。第 2 項已知有兩處中選會自身資料的不一致（已人工查證）：",
               "- 2004 總統・臺北縣五股鄉五股村：村里層級選舉人數 3,220，為該村投開票所加總（1,610）的兩倍，疑為村里層級重複計算。",
               "- 2006 高雄市長：全市投開票所加總與村里層級加總皆為選舉人 1,140,110、投票數 774,490，"
-              "與縣市層級完全相同，但個別村里分配不同；本專案採投開票所層級資料（投開票所所屬村里）。", ""]
+              "與縣市層級完全相同，但個別村里分配不同。進一步核對發現，是投開票所層級的選舉人數與有效票"
+              "對應到錯誤的投開票所（候選人得票加總與有效票不符者 760/839 所），候選人得票則與村里層級一致，"
+              "因此該場改用村里層級統計（每個村里一筆「合計」）。", "",
+              "另加第 4 項檢查：每個投開票所的候選人得票加總是否等於有效票；不符比例超過 5% 時改用村里層級統計。", ""]
 
     by_group = collections.defaultdict(list)
     for e in ELECTIONS:
@@ -220,6 +223,27 @@ def main():
                 diff1 = sum(abs(ssum[n] - off.get(n, 0)) for n in cnos)
                 if diff1:
                     failures.append(f"{e['name']} {cname} 投開票所加總與縣市得票不符（差 {diff1}）")
+                # 驗證 3：每個投開票所的候選人得票加總應等於其有效票數
+                trows = [r for rows in pT.values() for r in rows]
+                bad = sum(1 for r in trows
+                          if sum(votes[(r["dept_code"], r["li_code"], r["tbox_no"])].values()) != r["valid_ticket"])
+                if trows and bad / len(trows) > 0.05:
+                    # 中選會資料錯置（已知：2006 高雄市長，投開票所層級的選舉人數／有效票對應到錯的投開票所，
+                    # 但候選人得票與村里層級一致）。改用村里層級統計，每個村里以一筆「合計」呈現。
+                    lv_votes = collections.defaultdict(collections.Counter)
+                    for (dk, lk, tb), vv in votes.items():
+                        lv_votes[(dk, lk, "合計")].update(vv)
+                    lrows = [dict(r, tbox_no="合計") for rows in pL.values() for r in rows]
+                    still = sum(1 for r in lrows
+                                if sum(lv_votes[(r["dept_code"], r["li_code"], "合計")].values()) != r["valid_ticket"])
+                    if still:
+                        failures.append(f"{e['name']} {cname} 投開票所與村里層級資料皆不一致（{still} 村里）")
+                    notes.append(f"{tw(cname)}：{bad}/{len(trows)} 個投開票所的得票加總與有效票不符（中選會資料錯置），"
+                                 f"改用村里層級統計；村里層級核對 {len(lrows) - still}/{len(lrows)} 一致")
+                    votes = lv_votes
+                    pT = {"_": lrows}
+                elif bad:
+                    notes.append(f"{tw(cname)}：{bad}/{len(trows)} 個投開票所的得票加總與有效票不符")
                 # 投開票所
                 vsum = collections.defaultdict(lambda: [0, 0])
                 for rows in pT.values():

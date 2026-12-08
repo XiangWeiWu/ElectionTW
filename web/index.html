@@ -33,11 +33,17 @@
   <section>
     <label>呈現方式
       <select id="mode">
+        <optgroup label="模型估計（逐年連續）">
+          <option value="lean">政黨傾向估計：藍綠白基本盤</option>
+          <option value="leanshare">政黨傾向估計：單一陣營</option>
+        </optgroup>
+        <optgroup label="實際選舉結果">
         <option value="win">領先陣營（有效票）</option>
         <option value="elec">全體選舉人結構（含未投票）</option>
         <option value="share">單一陣營得票率</option>
         <option value="swing">與前一次同類選舉比較（得票率變化）</option>
         <option value="turnout">投票率</option>
+        </optgroup>
       </select>
     </label>
     <label id="blocWrap" hidden>陣營

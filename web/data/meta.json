@@ -127,9 +127,9 @@
    "name": "95年直轄市長選舉",
    "date": "2006-12-09",
    "group": "L2005",
-   "stations": 2197,
+   "stations": 1817,
    "electors": 3148544,
-   "match_rate": 0.9948,
+   "match_rate": 0.996,
    "city_check_ok": true
   },
   "P0_20080322": {

@@ -7,7 +7,7 @@
 html, body { margin: 0; height: 100%; font-family: "Noto Sans TC", "PingFang TC", "Microsoft JhengHei", system-ui, sans-serif; color: var(--ink); }
 body { display: flex; }
 #panel { width: 360px; height: 100%; overflow-y: auto; background: var(--bg); border-right: 1px solid var(--line); padding: 14px 16px 30px; font-size: 13.5px; }
-#map { flex: 1; height: 100%; }
+#map { flex: 1; height: 100%; background: #e9ecef; }
 h1 { font-size: 19px; margin: 0; }
 .sub { margin: 2px 0 0; color: var(--muted); font-size: 12px; }
 section { padding: 12px 0; border-bottom: 1px solid var(--line); }
