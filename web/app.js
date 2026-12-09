@@ -75,10 +75,11 @@
     meta: null, topo: null, groups: {}, kind: "P", idx: 0,
     mode: "win", bloc: "K", level: "v", camp: false, opacity: 0.6,
     selected: null, playing: null, lean: null, leanSE: null, yi: null,
-    county: null, fc: { type: "P", tgt: null, key: null },
+    county: null,
   };
   const isLean = () => S.mode === "lean" || S.mode === "leanshare";
-  const isFc = () => S.mode === "forecast";
+  const isFuture = () => S.leanData && S.leanData.forecast_from && S.leanData.years[S.yi] >= S.leanData.forecast_from;
+  const leanWord = () => (isFuture() ? "預測" : "估計");
   async function getLean() {
     if (!S.lean) S.lean = fetchJSON("data/lean.json");
     return S.lean;
@@ -187,8 +188,9 @@
       if (S.yi === null) S.yi = years.length - 1;
       const tl = $("tl");
       tl.max = years.length - 1; tl.value = S.yi;
-      $("tlLabels").innerHTML = years.map((y, i) => (i % 4 === 0 || i === years.length - 1)
-        ? `<span data-i="${i}" class="${i === S.yi ? "on" : ""}">${y}</span>` : "").join("");
+      const ff = S.leanData.forecast_from || 1e9;
+      $("tlLabels").innerHTML = years.map((y, i) => (i % 4 === 0 || i === years.length - 1 || y === ff)
+        ? `<span data-i="${i}" class="${i === S.yi ? "on" : ""}${y >= ff ? " fc" : ""}">${y}${y === ff ? " 預測→" : ""}</span>` : "").join("");
       $("tlLabels").querySelectorAll("span").forEach((sp) => sp.onclick = () => { S.yi = +sp.dataset.i; refresh(); });
       return;
     }
@@ -268,7 +270,7 @@
     if (S.level === "t") { S.level = "v"; $("level").value = "v"; }
     buildTimeline();
     const year = S.leanData.years[S.yi];
-    $("curLabel").textContent = `${year} 年 政黨傾向估計`;
+    $("curLabel").innerHTML = isFuture() ? `${year} 年 政黨傾向<span class="fc-tag">預測</span>` : `${year} 年 政黨傾向估計`;
     if (map.hasLayer(tLayer)) map.removeLayer(tLayer);
     if (S.level === "h") {
       if (map.hasLayer(vLayer)) map.removeLayer(vLayer);
@@ -305,179 +307,6 @@
     if (fit) map.fitBounds(L.polygon(holes).getBounds(), { padding: [12, 12] });
   }
 
-  // ------------------------------------------------------------ 選舉預測（情境）
-  // 使用者設定「區域（全國或單一縣市）」各陣營的得票率；模型以各村里最新的政黨傾向估計為基準，
-  // 在 logit 尺度上對區域內所有村里做相同的平移（Gelman & King 1994 的一致擺盪），
-  // 平移量使區域的加權得票率等於設定值；村里的預測不確定性＝傾向估計的標準誤 + 隨機漫步 τ²·Δt
-  // + 該類選舉的額外雜訊 σ² + 抽樣誤差，與 docs/model.md 保留樣本驗證中的預測區間相同。
-  const MUNI = new Set(["台北市", "新北市", "桃園市", "台中市", "台南市", "高雄市"]);
-  const FC_YEAR = { P: 2028.04, L: 2030.91 };
-  const FC_NAME = { P: "2028 總統選舉", L: "2030 縣市長選舉" };
-  const cbloc = (c) => (c[4] && c[5] ? c[4] : c[2]);   // 與模型相同的陣營判定
-  const sigm = (x) => 1 / (1 + Math.exp(-x));
-  const lgt = (p) => Math.log(p / (1 - p));
-  function randn() { let u = 0; while (!u) u = Math.random(); return Math.sqrt(-2 * Math.log(u)) * Math.cos(2 * Math.PI * Math.random()); }
-  let FC = null;
-
-  function lastGroup(kind) { const gs = S.meta.groups.filter((g) => g.kind === kind); return gs[gs.length - 1]; }
-
-  async function fcDefaults() {
-    const gm = lastGroup(S.fc.type);
-    const g = await getGroup(gm.key);
-    const b = { K: 0, D: 0, T: 0, O: 0 };
-    let valid = 0;
-    for (const r of Object.values(g.t)) {
-      const city = g.cities[r.k];
-      if (S.county && city.name !== S.county) continue;
-      city.cands.forEach((c, i) => { b[cbloc(c)] += r.x[4 + i]; });
-      valid += r.x[2];
-    }
-    S.fc.from = gm.label;
-    return valid ? { K: b.K / valid, D: b.D / valid, T: b.T / valid } : { K: 0.4, D: 0.4, T: 0.1 };
-  }
-
-  function fcSliders() {
-    $("fcSliders").innerHTML = ["K", "D", "T"].map((b) => `<div class="fc-row"><span><span class="dot" style="background:${C[b]}"></span>${BLOC_NAME[b]}</span>
-      <input type="range" min="0" max="80" step="0.5" data-b="${b}" value="${(S.fc.tgt[b] * 100).toFixed(1)}"><span class="v" id="fcv${b}"></span></div>`).join("");
-    $("fcSliders").querySelectorAll("input").forEach((el) => el.oninput = () => {
-      S.fc.tgt[el.dataset.b] = +el.value / 100; fcLabels(); fcSchedule();
-    });
-    fcLabels();
-  }
-  function fcLabels() {
-    let sum = 0;
-    for (const b of ["K", "D", "T"]) { $("fcv" + b).textContent = S.fc.tgt[b] > 0 ? (S.fc.tgt[b] * 100).toFixed(1) + "%" : "未參選"; sum += S.fc.tgt[b]; }
-    $("fcSum").innerHTML = sum > 1 ? `<span style="color:${DEC}">合計 ${pct(sum)}，超過 100%</span>` : `其他／無黨籍 ${pct(1 - sum)}`;
-  }
-  let fcTimer = null;
-  const fcSchedule = () => { clearTimeout(fcTimer); fcTimer = setTimeout(() => refresh(), 250); };
-
-  async function fcCompute() {
-    const lean = S.leanData;
-    if (!S.leanSE) S.leanSE = fetchJSON("data/lean_se.json");
-    const se = (await S.leanSE).v;
-    const yi = lean.years.length - 1, t0 = lean.years[yi] + 0.999;
-    const type = S.fc.type, dt = FC_YEAR[type] - t0;
-    const kindKey = type === "P" ? "P" : (MUNI.has(S.county) ? "M" : "L");
-    const gw = await getGroup(lastGroup(type).key), gp = await getGroup(lastGroup("P").key);
-    const blocs = ["K", "D", "T"].filter((b) => S.fc.tgt[b] > 0);
-    const rows = [];
-    for (const [vid, r] of Object.entries(lean.v)) {
-      if (S.county && vCounty[vid] !== S.county) continue;
-      const wr = (gw.vagg[vid] && gw.vagg[vid].x[2]) ? gw.vagg[vid] : gp.vagg[vid];   // 權重：上一次同類選舉的有效票
-      if (!wr || !wr.x[2]) continue;
-      const n = wr.x[2], th = {}, sd = {};
-      for (const b of blocs) {
-        const v = r[b] ? r[b][yi] : null;
-        if (v === null || v === undefined) continue;
-        const p0 = Math.min(0.995, Math.max(0.005, v / 1000));
-        const s0 = se[vid] && se[vid][b + "_se"] && se[vid][b + "_se"][yi] !== null ? se[vid][b + "_se"][yi] / 1000 : 0;
-        const q = lean.params[b];
-        th[b] = lgt(p0);
-        sd[b] = Math.sqrt((s0 / (p0 * (1 - p0))) ** 2 + q.tau2 * dt + (q["sig2_" + kindKey] || 0) + 1 / (n * p0 * (1 - p0)));
-      }
-      rows.push({ vid, n, th, sd });
-    }
-    // 一致擺盪的校準：每個陣營找共同的 logit 平移 δ
-    const delta = {};
-    for (const b of blocs) {
-      let lo = -15, hi = 15;
-      for (let it = 0; it < 50; it++) {
-        const mid = (lo + hi) / 2;
-        let a = 0, w = 0;
-        for (const r of rows) if (r.th[b] !== undefined) { a += r.n * sigm(r.th[b] + mid); w += r.n; }
-        if (w && a / w < S.fc.tgt[b]) lo = mid; else hi = mid;
-      }
-      delta[b] = (lo + hi) / 2;
-    }
-    const shares = (z) => {
-      const p = { K: 0, D: 0, T: 0, O: 0 };
-      let s = 0;
-      for (const b in z) { p[b] = sigm(z[b]); s += p[b]; }
-      if (s > 1) { for (const b in z) p[b] /= s; p.O = 0; } else p.O = 1 - s;
-      return p;
-    };
-    const argmax = (p) => { let best = "O"; for (const b of ["K", "D", "T"]) if (p[b] > p[best]) best = b; return best; };
-    const NS = 200, pred = {}, tot = { K: 0, D: 0, T: 0, O: 0 }, lead = { K: 0, D: 0, T: 0, O: 0 };
-    let W = 0;
-    for (const r of rows) {
-      const z = {};
-      for (const b in r.th) z[b] = r.th[b] + delta[b];
-      const p = shares(z), ld = argmax(p);
-      let wins = 0;
-      for (let k = 0; k < NS; k++) {
-        const zz = {};
-        for (const b in z) zz[b] = z[b] + r.sd[b] * randn();
-        if (argmax(shares(zz)) === ld) wins++;
-      }
-      const ci = {};
-      for (const b in z) ci[b] = [sigm(z[b] - 1.2816 * r.sd[b]), sigm(z[b] + 1.2816 * r.sd[b])];
-      pred[r.vid] = { p, ci, lead: ld, plead: wins / NS, n: r.n };
-      for (const b in tot) tot[b] += r.n * p[b];
-      lead[ld]++; W += r.n;
-    }
-    for (const b in tot) tot[b] /= W || 1;
-    return { pred, tot, lead, nv: rows.length, kindKey, dt, sig: `${type}|${S.county}|${blocs.map((b) => b + S.fc.tgt[b]).join(",")}` };
-  }
-
-  function fcStyle(r) {
-    if (!r) return null;
-    const t = r.plead < 0.6 ? 0.35 : r.plead < 0.75 ? 0.55 : r.plead < 0.9 ? 0.78 : 1;
-    return mix(C[r.lead], t);
-  }
-
-  function fcInfo(f, sel) {
-    const r = FC && FC.pred[f.id];
-    let h = `<h3>${nameOf(f)}${sel ? ' <button id="closeSel" style="float:right">✕</button>' : ""}</h3>`;
-    if (!r) return h + `<p class="hint">${S.fc.type === "L" && !S.county ? "請先選擇縣市。" : "不在預測範圍內，或此村里沒有傾向估計。"}</p>`;
-    h += `<div class="meta">${FC_NAME[S.fc.type]} 情境預測・預期有效票約 ${fmt(Math.round(r.n))}</div>`;
-    h += `<table><tr><th>陣營</th><th>預測</th><th>80% 預測區間</th></tr>${["K", "D", "T", "O"].filter((b) => r.p[b] > 0).map((b) =>
-      `<tr><td><span class="dot" style="background:${C[b]}"></span>${BLOC_NAME[b]}</td><td>${pct(r.p[b])}</td><td>${r.ci[b] ? pct(r.ci[b][0]) + "–" + pct(r.ci[b][1]) : "—"}</td></tr>`).join("")}</table>`;
-    h += `<p>預測領先：<b>${BLOC_NAME[r.lead]}</b>，在設定情境下的領先機率 ${pct(r.plead, 0)}</p>`;
-    if (sel) h += `<div class="trend"><div class="legend-title">歷年政黨傾向估計（線）與實際得票（點）</div><div id="leanChart">載入中…</div></div>`;
-    return h;
-  }
-
-  async function refreshFc() {
-    S.leanData = await getLean();
-    if (S.level === "t") { S.level = "v"; $("level").value = "v"; }
-    $("fcType").value = S.fc.type;
-    if (map.hasLayer(tLayer)) map.removeLayer(tLayer);
-    const clear = () => vLayer.eachLayer((l) => l.setStyle({ fillOpacity: 0, weight: 0.3, color: "#9ca3af" }));
-    if (S.fc.type === "L" && !S.county) {
-      FC = null;
-      $("fcRegion").textContent = "縣市長預測：請先在上方選擇縣市。";
-      $("fcSliders").innerHTML = ""; $("fcSum").textContent = ""; $("fcSummary").innerHTML = "";
-      if (map.hasLayer(hexLayer)) map.removeLayer(hexLayer);
-      if (!map.hasLayer(vLayer)) vLayer.addTo(map);
-      clear(); legend();
-      return;
-    }
-    const key = `${S.fc.type}|${S.county}`;
-    if (S.fc.key !== key || !S.fc.tgt) { S.fc.tgt = await fcDefaults(); S.fc.key = key; fcSliders(); }
-    else if (!$("fcSliders").children.length) fcSliders();
-    $("fcRegion").textContent = `預測：${FC_NAME[S.fc.type]}・範圍：${S.county || "全台灣"}・滑桿預設值為 ${S.fc.from} 的實際得票率`;
-    FC = await fcCompute();
-    const tot = FC.tot;
-    $("fcSummary").innerHTML = `<table><tr><th>陣營</th><th>設定</th><th>村里加總</th><th>領先村里</th></tr>${["K", "D", "T", "O"].map((b) =>
-      `<tr><td><span class="dot" style="background:${C[b]}"></span>${BLOC_NAME[b]}</td><td>${b === "O" ? "—" : S.fc.tgt[b] > 0 ? pct(S.fc.tgt[b]) : "未參選"}</td><td>${pct(tot[b])}</td><td>${fmt(FC.lead[b])}</td></tr>`).join("")}</table>
-      <p class="hint" style="font-size:11px">村里加總＝各村里預測值以預期有效票加權。原則上等於設定值；若部分村里三陣營合計超過 100% 而等比例縮放，會略低於設定值。「其他」由差額而來。共 ${fmt(FC.nv)} 個村里；
-      預測距最新估計 ${FC.dt.toFixed(1)} 年；額外雜訊採${{ P: "總統", M: "直轄市長", L: "縣市長" }[FC.kindKey]}選舉的估計值。</p>`;
-    if (S.level === "h") {
-      if (map.hasLayer(vLayer)) map.removeLayer(vLayer);
-      await hexRefresh();
-    } else {
-      if (map.hasLayer(hexLayer)) map.removeLayer(hexLayer);
-      if (!map.hasLayer(vLayer)) vLayer.addTo(map);
-      vLayer.eachLayer((l) => {
-        const col = fcStyle(FC.pred[l.feature.id]);
-        l.setStyle(col ? { fillColor: col, fillOpacity: S.opacity, weight: 0.4, color: "#ffffff" } : { fillOpacity: 0, weight: 0.3, color: "#9ca3af" });
-      });
-    }
-    legend();
-    if (S.selected) select(S.selected, true);
-  }
-
   // ------------------------------------------------------------ 六角網格（H3）
   // 村里資料預先以面積比例分配到 H3 解析度 8 的六角格（scripts/build_hex.py），
   // 前端依縮放層級把格子往上合併成較粗的解析度，再把村里數值依權重加總。
@@ -511,22 +340,7 @@
       if (!a) { a = { elig: 0, voted: 0, valid: 0, invalid: 0, b: { K: 0, D: 0, T: 0, O: 0 }, p: null, lw: {}, ls: {}, nv: 0 }; out.set(c, a); }
       return a;
     };
-    if (isFc()) {
-      for (const [vid, idx] of Object.entries(hx.v)) {
-        const r = FC && FC.pred[vid];
-        if (!r) continue;
-        const w = r.n / idx.length;
-        for (const i of idx) {
-          const a = acc(P[i]);
-          a.elig += w; a.nv += 1 / idx.length;
-          for (const [b, v] of Object.entries(r.p)) { a.lw[b] = (a.lw[b] || 0) + w; a.ls[b] = (a.ls[b] || 0) + w * v; }
-        }
-      }
-      for (const a of out.values()) {
-        a.e = {};
-        for (const b of Object.keys(a.lw)) if (a.lw[b] > 0 && a.ls[b] > 0) a.e[b] = a.ls[b] / a.lw[b];
-      }
-    } else if (isLean()) {
+    if (isLean()) {
       const year = S.leanData.years[S.yi];
       const gv = (await getGroup(nearestPresKey(year))).vagg;
       for (const [vid, idx] of Object.entries(hx.v)) {
@@ -576,13 +390,13 @@
   async function hexRefresh() {
     if (!map.hasLayer(hexLayer)) hexLayer.addTo(map);
     const res = resForZoom(map.getZoom());
-    const sig = isFc() ? `fc|${FC ? FC.sig : ""}|${res}` : isLean() ? `lean|${S.yi}|${res}` : `${cur.gm.key}|${cur.pgm ? cur.pgm.key : ""}|${S.camp}|${res}`;
+    const sig = isLean() ? `lean|${S.yi}|${res}` : `${cur.gm.key}|${cur.pgm ? cur.pgm.key : ""}|${S.camp}|${res}`;
     if (hexAgg.sig !== sig) {
       hexAgg.cells = await hexCompute(res);
       hexAgg.sig = sig; hexAgg.res = res;
     }
     for (const a of hexAgg.cells.values()) {
-      a.col = (isLean() || isFc()) ? leanStyle(Object.keys(a.e).length ? a.e : null) : styleFor(a.elig ? a : null, a.p);
+      a.col = isLean() ? leanStyle(Object.keys(a.e).length ? a.e : null) : styleFor(a.elig ? a : null, a.p);
     }
     hexDraw();
   }
@@ -608,9 +422,9 @@
   function hexInfo(c, a, detail) {
     const res = h3.getResolution(c);
     let h = `<h3>六角格（H3 解析度 ${res}，約 ${AREA[res] >= 10 ? AREA[res].toFixed(0) : AREA[res].toFixed(1)} km²）</h3>`;
-    h += `<div class="meta">涵蓋約 ${a.nv.toFixed(a.nv < 10 ? 1 : 0)} 個村里的面積比例・${isFc() ? "預期有效票" : "估計選舉人"} ${fmt(Math.round(a.elig))}</div>`;
-    if (isLean() || isFc()) {
-      h += `<table><tr><th>陣營</th><th>${isFc() ? "預測得票率" : S.leanData.years[S.yi] + " 年估計"}</th></tr>${Object.entries(a.e).map(([b, v]) =>
+    h += `<div class="meta">涵蓋約 ${a.nv.toFixed(a.nv < 10 ? 1 : 0)} 個村里的面積比例・估計選舉人 ${fmt(Math.round(a.elig))}</div>`;
+    if (isLean()) {
+      h += `<table><tr><th>陣營</th><th>${S.leanData.years[S.yi]} 年${leanWord()}</th></tr>${Object.entries(a.e).map(([b, v]) =>
         `<tr><td><span class="dot" style="background:${C[b]}"></span>${BLOC_NAME[b]}</td><td>${pct(v)}</td></tr>`).join("")}</table>`;
     } else if (a.elig) {
       const s = { elig: a.elig, voted: a.voted, valid: a.valid, invalid: a.invalid, nonvote: a.nonvote,
@@ -647,10 +461,7 @@
   async function refresh() {
     loading.style.display = "block";
     $("hexDensityWrap").hidden = S.level !== "h";
-    $("level").querySelector('option[value="t"]').disabled = isLean() || isFc();
-    $("tlSection").hidden = isFc();
-    $("fcPanel").hidden = !isFc();
-    if (isFc()) { await refreshFc(); loading.style.display = "none"; return; }
+    $("level").querySelector('option[value="t"]').disabled = isLean();
     if (isLean()) { await refreshLean(); loading.style.display = "none"; return; }
     buildTimeline();
     const gm = curGroup();
@@ -700,12 +511,9 @@
     }
     if (S.mode === "lean") h = `<div class="legend-title">模型估計的政黨傾向（正常票）：傾向最高的陣營；深淺＝與第二名的差距（&lt;5%、5–15%、15–30%、≥30%）。白營自 2019 年起估計。方法見 docs/model.md。</div>` + cats(["K", "D", "T"], [0.35, 0.55, 0.78, 1]);
     if (S.mode === "leanshare") h = `<div class="legend-title">模型估計：${BLOC_NAME[S.bloc]} 在一般選舉中可期待的有效票得票率</div>` + ramp(C[S.bloc], ["0%", "35%", "≥70%"]);
-    if (S.mode === "forecast") h = (S.level === "h"
-      ? `<div class="legend-title">預測得票最高的陣營；深淺＝領先幅度（&lt;5%、5–15%、15–30%、≥30%）。</div>`
-      : `<div class="legend-title">預測得票最高的陣營；深淺＝<b>領先機率</b>（&lt;60%、60–75%、75–90%、≥90%）。機率由村里層級的不確定性模擬 200 次而得，<b>不含</b>區域整體得票率（滑桿設定值）本身的不確定性。</div>`)
-      + cats(["K", "D", "T", "O"], [0.35, 0.55, 0.78, 1]) + `<div class="legend-title">黃色＝其他政黨與無黨籍<b>合計</b>最高（可能由多位候選人組成）。</div>`;
+    if (isLean() && isFuture()) h += `<div class="legend-title" style="margin-top:6px"><span class="fc-tag">預測</span> 全國水準維持最後一次總統選舉；各地相對全國的傾向依過去的傾向向上一層收縮（迴歸均值）。</div>`;
     if (S.mode === "turnout") h = `<div class="legend-title">投票率</div>` + ramp("#5b21b6", ["40%", "65%", "≥90%"]);
-    if (S.level === "h") h += `<div class="legend-title" style="margin-top:6px">六角網格：H3 解析度 ${resForZoom(map.getZoom())}（放大地圖會自動細分）。村里數值依面積比例分配到格子後加總${isLean() ? "，以選舉人數加權平均" : isFc() ? "，以預期有效票加權平均" : ""}。${$("hexDensity").checked ? "透明度反映選舉人密度（越淡越稀疏）。" : ""}</div>`;
+    if (S.level === "h") h += `<div class="legend-title" style="margin-top:6px">六角網格：H3 解析度 ${resForZoom(map.getZoom())}（放大地圖會自動細分）。村里數值依面積比例分配到格子後加總${isLean() ? "，以選舉人數加權平均" : ""}。${$("hexDensity").checked ? "透明度反映選舉人密度（越淡越稀疏）。" : ""}</div>`;
     h += `<div class="lg-row" style="margin-top:6px"><span class="sw" style="background:transparent;border:1px solid #9ca3af"></span>無資料（無投開票所、未舉行或無法對應）</div>`;
     el.innerHTML = h;
   }
@@ -722,10 +530,9 @@
 
   function hover(f) {
     if (S.selected) return;
-    if (isFc()) { $("info").innerHTML = fcInfo(f); return; }
     if (isLean()) {
       const e = leanAt(f.id, S.yi);
-      $("info").innerHTML = `<h3>${nameOf(f)}</h3>` + (e ? `<div class="meta">${S.leanData.years[S.yi]} 年政黨傾向估計</div>
+      $("info").innerHTML = `<h3>${nameOf(f)}</h3>` + (e ? `<div class="meta">${S.leanData.years[S.yi]} 年政黨傾向${leanWord()}</div>
         <table>${Object.entries(e).map(([b, v]) => `<tr><td><span class="dot" style="background:${C[b]}"></span>${BLOC_NAME[b]}</td><td>${pct(v)}</td></tr>`).join("")}</table>`
         : `<p class="hint">無估計值</p>`);
       return;
@@ -752,6 +559,8 @@
     const y = (v) => T0 + (1 - v / 0.8) * (H - T0 - B0);
     let g = "";
     for (const v of [0, 0.2, 0.4, 0.6, 0.8]) g += `<line x1="${L0}" x2="${W - R0}" y1="${y(v)}" y2="${y(v)}" stroke="#e5e7eb"/><text x="${L0 - 4}" y="${y(v) + 3}" font-size="9" text-anchor="end" fill="#6b7280">${v * 100}%</text>`;
+    const ff = S.leanData.forecast_from;
+    if (ff) g += `<rect x="${x(ff - 1 + 0.999)}" y="${T0}" width="${W - R0 - x(ff - 1 + 0.999)}" height="${H - T0 - B0}" fill="#f3f4f6"/><text x="${W - R0 - 2}" y="${T0 + 9}" font-size="9" text-anchor="end" fill="#6b7280">預測</text>`;
     for (let yy = years[0]; yy <= years[years.length - 1]; yy += 4) g += `<text x="${x(yy)}" y="${H - 6}" font-size="9" text-anchor="middle" fill="#6b7280">${yy}</text>`;
     for (const b of ["K", "D", "T"]) {
       if (!r[b]) continue;
@@ -760,7 +569,9 @@
       const up = pts.map((p) => `${x(p[0])},${y((p[1] + 1.28 * p[2]) / 1000)}`);
       const lo = pts.slice().reverse().map((p) => `${x(p[0])},${y((p[1] - 1.28 * p[2]) / 1000)}`);
       g += `<polygon points="${up.concat(lo).join(" ")}" fill="${C[b]}" opacity="0.15"/>`;
-      g += `<polyline points="${pts.map((p) => `${x(p[0])},${y(p[1] / 1000)}`).join(" ")}" fill="none" stroke="${C[b]}" stroke-width="1.8"/>`;
+      const line = (ps, dash) => ps.length > 1 ? `<polyline points="${ps.map((p) => `${x(p[0])},${y(p[1] / 1000)}`).join(" ")}" fill="none" stroke="${C[b]}" stroke-width="1.8"${dash ? ' stroke-dasharray="4,3"' : ""}/>` : "";
+      const cut = ff ? ff - 1 + 0.999 : 1e9;
+      g += line(pts.filter((p) => p[0] <= cut), false) + line(pts.filter((p) => p[0] >= cut), true);
     }
     // 實際得票
     for (const gm of S.meta.groups) {
@@ -788,14 +599,14 @@
     if (!S.leanSE) S.leanSE = fetchJSON("data/lean_se.json");
     const se = (await S.leanSE).v[id] || {};
     let h = `<h3>${nameOf(f)} <button id="closeSel" style="float:right">✕</button></h3>`;
-    h += `<div class="meta">${S.leanData.years[S.yi]} 年政黨傾向估計（80% 區間）</div>`;
-    h += e ? `<table><tr><th>陣營</th><th>估計</th><th>80% 區間</th><th>相對全國</th></tr>${Object.entries(e).map(([b, v]) => {
+    h += `<div class="meta">${S.leanData.years[S.yi]} 年政黨傾向${leanWord()}（80% 區間）</div>`;
+    h += e ? `<table><tr><th>陣營</th><th>${leanWord()}</th><th>80% 區間</th><th>相對全國</th></tr>${Object.entries(e).map(([b, v]) => {
       const s1 = se[b + "_se"] ? se[b + "_se"][S.yi] / 1000 : 0;
       const nat = S.leanData.national && S.leanData.national[b] ? S.leanData.national[b][S.yi] : null;
       const rel = nat === null ? "—" : `${v - nat >= 0 ? "+" : ""}${((v - nat) * 100).toFixed(1)}`;
       return `<tr><td><span class="dot" style="background:${C[b]}"></span>${BLOC_NAME[b]}</td><td>${pct(v)}</td><td>${pct(Math.max(0, v - 1.28 * s1))}–${pct(v + 1.28 * s1)}</td><td>${rel}</td></tr>`;
-    }).join("")}</table><p class="hint" style="font-size:11px">相對全國＝估計值減去當年全國水準（百分點）。全國水準受參選組合影響（例如 2024 年三方參選），跨年比較時以「相對全國」較穩健。</p>` : `<p class="hint">此村里沒有估計值（可能無法對應到村里界）。</p>`;
-    h += `<div class="trend"><div class="legend-title">線：模型估計（帶狀為 80% 區間）；點：實際得票率（實心＝總統，空心＝縣市長）</div><div id="leanChart">載入中…</div></div>`;
+    }).join("")}</table><p class="hint" style="font-size:11px">相對全國＝估計值減去當年全國水準（百分點）。全國水準受參選組合影響（例如 2024 年三方參選），跨年比較時以「相對全國」較穩健。${isFuture() ? `<br><b>預測</b>：全國水準維持最後一次總統選舉；縣市、鄉鎮、村里的相對傾向依過去的傾向向上一層收縮（迴歸均值），收縮幅度由 2004–2024 選舉的保留樣本校準。` : ""}</p>` : `<p class="hint">此村里沒有估計值（可能無法對應到村里界）。</p>`;
+    h += `<div class="trend"><div class="legend-title">實線：模型估計；虛線（灰底）：預測；帶狀為 80% 區間；點：實際得票率（實心＝總統，空心＝縣市長）</div><div id="leanChart">載入中…</div></div>`;
     $("info").innerHTML = h;
     $("closeSel").onclick = () => { S.selected = null; $("info").innerHTML = '<p class="hint">已取消選取。</p>'; };
     if (!keep) {
@@ -808,14 +619,6 @@
 
   async function select(f, keep) {
     S.selected = f;
-    if (isFc()) {
-      $("info").innerHTML = fcInfo(f, true);
-      $("closeSel").onclick = () => { S.selected = null; $("info").innerHTML = '<p class="hint">已取消選取。</p>'; };
-      if (S.yi === null) S.yi = S.leanData.years.length - 1;
-      const svg = await leanChart(f.id);
-      if (S.selected === f && $("leanChart")) $("leanChart").innerHTML = svg;
-      return;
-    }
     if (isLean()) return selectLean(f, keep);
     const g = cur.g;
     const id = f.id;
@@ -875,9 +678,7 @@
       refresh();
     };
     $("bloc").onchange = (e) => { S.bloc = e.target.value; refresh(); };
-    $("county").onchange = (e) => { setCounty(e.target.value); if (isFc()) refresh(); };
-    $("fcType").onchange = (e) => { S.fc.type = e.target.value; refresh(); };
-    $("fcReset").onclick = () => { S.fc.key = null; refresh(); };
+    $("county").onchange = (e) => setCounty(e.target.value);
     $("level").onchange = (e) => { S.level = e.target.value; S.selected = null; refresh(); };
     $("hexDensity").onchange = () => { if (S.level === "h") hexDraw(); };
     $("camp").onchange = (e) => { S.camp = e.target.checked; refresh(); };

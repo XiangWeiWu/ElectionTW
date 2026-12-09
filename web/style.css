@@ -61,9 +61,8 @@ th:first-child, td:first-child { text-align: left; }
   #map { height: 55%; }
 }
 .btn { border: 1px solid #cfd4dc; background: #fff; border-radius: 6px; padding: 3px 10px; cursor: pointer; }
-.fc-row { display: grid; grid-template-columns: 74px 1fr 52px; align-items: center; gap: 6px; margin: 6px 0; }
-.fc-row input[type=range] { width: 100%; }
-.fc-row .v { text-align: right; font-variant-numeric: tabular-nums; }
+.fc-tag { display: inline-block; margin-left: 6px; padding: 0 5px; border-radius: 3px; background: #6b7280; color: #fff; font-size: 11px; font-weight: 600; vertical-align: 1px; }
+#tlLabels span.fc { color: #6b7280; font-style: italic; }
 /* 側欄收合 */
 .panel-toggle { background: #fff; border: 2px solid rgba(0,0,0,.2); border-radius: 4px; padding: 4px 8px; cursor: pointer; font-size: 13px; }
 body.collapsed #panel { display: none; }
