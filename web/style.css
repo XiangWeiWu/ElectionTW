@@ -1,6 +1,6 @@
 [hidden] { display: none !important; }
 :root {
-  --K: #1f4fd1; --D: #1b9431; --T: #28c8c8; --O: #9a9a9a; --N: #d4d4d4;
+  --K: #1f4fd1; --D: #1b9431; --T: #28c8c8; --O: #e0a800; --N: #bdbdbd;
   --ink: #1d2330; --muted: #6b7280; --line: #e5e7eb; --bg: #fafaf8;
 }
 * { box-sizing: border-box; }
@@ -59,4 +59,14 @@ th:first-child, td:first-child { text-align: left; }
   body { flex-direction: column-reverse; }
   #panel { width: 100%; height: 45%; }
   #map { height: 55%; }
+}
+.btn { border: 1px solid #cfd4dc; background: #fff; border-radius: 6px; padding: 3px 10px; cursor: pointer; }
+.fc-row { display: grid; grid-template-columns: 74px 1fr 52px; align-items: center; gap: 6px; margin: 6px 0; }
+.fc-row input[type=range] { width: 100%; }
+.fc-row .v { text-align: right; font-variant-numeric: tabular-nums; }
+/* 側欄收合 */
+.panel-toggle { background: #fff; border: 2px solid rgba(0,0,0,.2); border-radius: 4px; padding: 4px 8px; cursor: pointer; font-size: 13px; }
+body.collapsed #panel { display: none; }
+@media (max-width: 760px) {
+  body.collapsed #map { height: 100%; }
 }

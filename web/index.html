@@ -15,6 +15,12 @@
   </header>
 
   <section>
+    <label>縣市（聚焦單一縣市，其餘區域淡化；網址會記住選擇，可加入書籤）
+      <select id="county"><option value="">全台灣</option></select>
+    </label>
+  </section>
+
+  <section id="tlSection">
     <div class="seg" id="kindSeg">
       <button data-kind="P" class="on">總統選舉</button>
       <button data-kind="L">縣市長選舉</button>
@@ -36,6 +42,9 @@
         <optgroup label="模型估計（逐年連續）">
           <option value="lean">政黨傾向估計：藍綠白基本盤</option>
           <option value="leanshare">政黨傾向估計：單一陣營</option>
+        </optgroup>
+        <optgroup label="選舉預測">
+          <option value="forecast">情境預測：設定得票率，推估各村里結果</option>
         </optgroup>
         <optgroup label="實際選舉結果">
         <option value="win" selected>領先陣營（有效票）</option>
@@ -62,8 +71,22 @@
       </select>
     </label>
     <label class="chk" id="hexDensityWrap" hidden><input type="checkbox" id="hexDensity" checked> 六角網格依選舉人密度調整透明度</label>
-    <label class="chk"><input type="checkbox" id="camp"> 陣營歸類：查證過的無黨籍候選人依實質陣營上色（如柯文哲→白、鍾東錦→藍）；親民黨、新黨→藍；時代力量、台聯、台灣基進→綠</label>
+    <label class="chk"><input type="checkbox" id="camp"> 陣營歸類：查證過的無黨籍候選人依實質陣營上色（如柯文哲→白；退黨或被開除者仍歸其他）；親民黨、新黨→藍；時代力量、台聯、台灣基進→綠</label>
     <label>色塊不透明度 <input type="range" id="opacity" min="0.1" max="1" step="0.05" value="0.6"></label>
+  </section>
+
+  <section id="fcPanel" hidden>
+    <label>預測的選舉
+      <select id="fcType">
+        <option value="P">下一次總統選舉（2028）</option>
+        <option value="L">下一次縣市長選舉（2030，需先選擇縣市）</option>
+      </select>
+    </label>
+    <p class="hint" id="fcRegion"></p>
+    <div id="fcSliders"></div>
+    <div class="row"><span id="fcSum" class="hint"></span><button id="fcReset" class="btn">重設為上次結果</button></div>
+    <p class="hint" style="font-size:11px">把滑桿設為 0 表示該陣營未參選。目標得票率可依民調設定；模型負責把「區域總得票率」依各村里的政黨傾向分配下去，並給出不確定性。方法見 docs/model.md。</p>
+    <div id="fcSummary"></div>
   </section>
 
   <section>
@@ -86,8 +109,9 @@
         <li>選舉資料：<a href="https://db.cec.gov.tw/" target="_blank" rel="noopener">中央選舉委員會 選舉資料庫</a>投開票所層級公開資料。</li>
         <li>村里界：內政部國土測繪中心「村里界圖(TWD97經緯度)」，由維護者定期手動更新並自動簡化；未提供時以 <a href="https://github.com/dkaoster/taiwan-atlas" target="_blank" rel="noopener">taiwan-atlas</a>（2021 版）替代。實際版本見下方。</li>
         <li>底圖：國土測繪中心臺灣通用電子地圖（WMTS）、OpenStreetMap。</li>
-        <li>陣營預設依候選人<em>推薦政黨</em>歸類，無黨籍為灰色。勾選「陣營歸類」後，經人工查證、有明確陣營歸屬的無黨籍縣市長候選人改依實質陣營上色（清單與依據見 <a href="https://github.com/XiangWeiWu/ElectionTW/blob/HEAD/data/candidate_blocs.csv" target="_blank" rel="noopener">data/candidate_blocs.csv</a>）。總統選舉以總統候選人（非副手）之政黨為準。</li>
-        <li>模型估計一律採用上述查證清單中「單一陣營支持」的候選人（例如 2018 柯文哲、2022 鍾東錦）；跨陣營聯合推薦者（例如 2014 柯文哲、2026 高虹安）不計入任何陣營，以免混入其他陣營的支持型態。</li>
+        <li>陣營預設依候選人<em>推薦政黨</em>歸類，無黨籍與其他小黨為<b>黃色</b>、未投票為灰色。勾選「陣營歸類」後，經人工查證、有明確陣營歸屬、且未曾退黨或被開除黨籍的無黨籍縣市長候選人改依實質陣營上色（清單與依據見 <a href="https://github.com/XiangWeiWu/ElectionTW/blob/HEAD/data/candidate_blocs.csv" target="_blank" rel="noopener">data/candidate_blocs.csv</a>）。總統選舉以總統候選人（非副手）之政黨為準。</li>
+        <li>模型估計一律採用上述查證清單中「單一陣營支持」的候選人（例如 2018 柯文哲、2022 黃珊珊）；跨陣營聯合推薦者（例如 2014 柯文哲、2026 吳品叡）不計入任何陣營，以免混入其他陣營的支持型態。</li>
+        <li>情境預測：設定全國或單一縣市的各陣營得票率，模型依各村里的政黨傾向（一致擺盪）分配到村里，並以保留樣本驗證過的不確定性給出 80% 預測區間與領先機率。區域得票率本身需由使用者依民調等資訊判斷。</li>
         <li>六角網格：使用 Uber H3 網格。村里數值依面積比例分配到解析度 8（約 0.74 km²）的格子，再依縮放層級合併成解析度 5–8；這假設村里內選舉人均勻分布，山區大村里的格子數值會被攤薄（透明度依密度調整以提示）。</li>
         <li>中選會資料中每一投開票所隸屬一個村里；跨村里設置的投開票所，其票數全數計入其所屬村里，故部分小村里會「無資料」。</li>
         <li>若村里曾合併、分割、新設或更名，無法對應到目前使用的村里界，該票數不出現在村里圖，但仍計入「鄉鎮市區」層級。各場次對應率見下方。</li>

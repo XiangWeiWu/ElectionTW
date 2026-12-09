@@ -15,7 +15,7 @@
             在 logit 尺度上）。實際上以該選區的實際得票率代入，因此 θ 只由「村里相對於選區」的差異識別。
   θ[v,b](t) 村里相對於所屬縣市的長期政黨傾向，隨時間以隨機漫步緩慢變動（狀態空間模型，
             參考 Linzer 2013 的動態貝氏架構）：θ(t+Δ) = θ(t) + N(0, τ²·Δ)。
-  σ²_kind   總統、地方選舉各自的額外雜訊（地方選舉的候選人效應在選區內並不完全一致，雜訊較大）。
+  σ²_kind   總統、直轄市長、縣市長選舉各自的額外雜訊（地方選舉的候選人效應在選區內並不完全一致，雜訊較大）。
 
 縣市層級只用總統選舉估計（全國同一組候選人，最接近「純政黨」比較；
 Ansolabehere & Snyder 等以總統票作為 normal vote 的做法），並拆成兩部分：
@@ -26,7 +26,7 @@ Ansolabehere & Snyder 等以總統票作為 normal vote 的做法），並拆成
 村里在 t 年的政黨傾向估計值 = logistic(ν[b](t) + κ[c,b](t) + θ[v,b](t))，
 解讀為「該陣營在此村里的有效票中、在一般選舉下可期待的得票率」（normal vote 概念，Converse 1966）。
 
-參數 σ²_總統、σ²_地方、τ² 以卡爾曼濾波的最大概似估計（所有村里合併）；
+參數 σ²_總統、σ²_直轄市長、σ²_縣市長、τ² 以卡爾曼濾波的最大概似估計（所有村里合併）；
 θ 的時間序列以 Rauch–Tung–Striebel 平滑器求得，並附標準誤。
 """
 import argparse
@@ -139,6 +139,8 @@ def build_observations(meta, vcounty, groups):
         gk = e["group"]
         g = groups[gk]
         kind = kind_of[gk]
+        if kind == "L" and ekey.startswith("C1"):
+            kind = "M"   # 直轄市長與縣市長分開估計額外雜訊（保留樣本驗證顯示兩者的候選人效應大小不同）
         t = frac_year(e["date"])
         tot = race_totals(g)
         cities = {ck: c for ck, c in g["cities"].items() if c["election"] == ekey}
@@ -194,7 +196,7 @@ def build_observations(meta, vcounty, groups):
 def kalman(times, Z, Rs, kinds, sig2, tau2, out_times, prior_var=1.0, exclude=None):
     """隨機漫步狀態空間模型，對所有序列（列）向量化計算。
     times: 觀測時間（遞增）；Z, Rs: (N, T_obs) 觀測值與抽樣變異（缺漏為 nan）；
-    kinds: 每個觀測的類型（'P'/'L'）；sig2: {kind: 額外雜訊}；
+    kinds: 每個觀測的類型（'P' 總統／'M' 直轄市長／'L' 縣市長）；sig2: {kind: 額外雜訊}；
     out_times: 需要輸出的時間點。exclude: 不納入估計的觀測欄位索引（用於保留樣本驗證）。
     回傳 loglik, 平滑後在 out_times 的 (mean, var), 以及只用過去資料的濾波預測（每個觀測時間）。
     """
@@ -258,14 +260,21 @@ def matrices(series_obs, ids):
     return times, kinds, Z, R
 
 
+KINDS = ("P", "M", "L")
+
+
 def fit_params(times, kinds, Z, R):
     def nll(p):
-        sP, sL, tau = np.exp(p)
-        return -kalman(times, Z, R, kinds, {"P": sP, "L": sL}, tau, [times[-1]])[0]
-    res = minimize(nll, np.log([0.01, 0.05, 0.005]), method="Nelder-Mead",
-                   options=dict(xatol=1e-3, fatol=1e-2, maxiter=400))
-    sP, sL, tau = np.exp(res.x)
-    return dict(sig2_P=float(sP), sig2_L=float(sL), tau2=float(tau), loglik=float(-res.fun))
+        sP, sM, sL, tau = np.exp(p)
+        return -kalman(times, Z, R, kinds, {"P": sP, "M": sM, "L": sL}, tau, [times[-1]])[0]
+    res = minimize(nll, np.log([0.01, 0.05, 0.05, 0.005]), method="Nelder-Mead",
+                   options=dict(xatol=1e-3, fatol=1e-2, maxiter=800))
+    sP, sM, sL, tau = np.exp(res.x)
+    return dict(sig2_P=float(sP), sig2_M=float(sM), sig2_L=float(sL), tau2=float(tau), loglik=float(-res.fun))
+
+
+def sig2_of(q):
+    return {k: q["sig2_" + k] for k in KINDS}
 
 
 def county_baseline(county_obs_b, counties, out_times, tau2):
@@ -326,7 +335,7 @@ def estimate(meta, vcounty, groups, validate=False):
         params["tau2_county"] = taus_c[b]
         params["n_obs"] = int(np.sum(~np.isnan(Z)))
         result["params"][b] = params
-        sig2 = {"P": params["sig2_P"], "L": params["sig2_L"]}
+        sig2 = sig2_of(params)
         _, out, _ = kalman(times, Z, R, kinds, sig2, params["tau2"], out_times)
         cb, _ = county_baseline(county_obs[b], counties, out_times, taus_c[b])
         cidx = {c: i for i, c in enumerate(counties)}
@@ -375,15 +384,16 @@ def run_validation(meta, obs, county_obs, pres, vids, vcounty, params):
     rows = []
     for b in ["K", "D"]:
         times, kinds, Z, R = matrices(obs[b], vids)
-        sig2 = {"P": params[b]["sig2_P"], "L": params[b]["sig2_L"]}
+        sig2 = sig2_of(params[b])
         for j, (t, kind, ekey, vals) in enumerate(obs[b]):
             prev = [k for k in range(j) if obs[b][k][1] == kind]
             if t < 2014 or not prev:
                 continue
             exclude = set(range(j, len(times)))   # 只用過去資料
             _, _, pred = kalman(times, Z, R, kinds, sig2, params[b]["tau2"], [times[-1]], exclude=exclude)
-            mp, _ = pred[j]
+            mp, Pp = pred[j]
             err_m, err_b1, err_b2, w = 0.0, 0.0, 0.0, 0.0
+            n_cov, c80, c50 = 0, 0, 0
             for i, v in enumerate(vids):
                 if v not in vals:
                     continue
@@ -397,13 +407,19 @@ def run_validation(meta, obs, county_obs, pres, vids, vcounty, params):
                 p_model = 1 / (1 + math.exp(-(ref + mp[i])))
                 p_b1 = 1 / (1 + math.exp(-(ref + prev_z)))
                 p_b2 = 1 / (1 + math.exp(-ref))
+                # 預測區間：狀態不確定性 + 抽樣誤差 + 該類選舉的額外雜訊（與網頁「選舉預測」相同的變異組成）
+                sd = math.sqrt(Pp[i] + R[i, j] + sig2[kind])
+                n_cov += 1
+                c80 += abs(z - mp[i]) <= 1.2816 * sd
+                c50 += abs(z - mp[i]) <= 0.6745 * sd
                 err_m += valid * abs(p_model - y)
                 err_b1 += valid * abs(p_b1 - y)
                 err_b2 += valid * abs(p_b2 - y)
                 w += valid
             if w:
                 rows.append(dict(bloc=b, election=meta["elections"][ekey]["name"], kind=kind,
-                                 model=100 * err_m / w, uniform_swing=100 * err_b1 / w, county_only=100 * err_b2 / w))
+                                 model=100 * err_m / w, uniform_swing=100 * err_b1 / w, county_only=100 * err_b2 / w,
+                                 cov80=c80 / n_cov, cov50=c50 / n_cov))
     return rows
 
 
@@ -435,7 +451,7 @@ def write_doc(result, validation):
              "## 模型設定", "",
              "```",
              "logit(y[v,e,b]) = μ[r,e,b] + θ[v,b](t_e) + ε",
-             "ε ~ N(0, 1/(n·y·(1−y)) + σ²_kind)        kind = 總統 / 地方",
+             "ε ~ N(0, 1/(n·y·(1−y)) + σ²_kind)        kind = 總統 / 直轄市長 / 縣市長",
              "θ[v,b](t+Δ) = θ[v,b](t) + N(0, τ²·Δ)       Δ 以年為單位",
              "傾向估計 = logistic(ν[b](t) + κ[c,b](t) + θ[v,b](t))",
              "κ[c,b](t+Δ) = κ[c,b](t) + N(0, τ²_縣市·Δ)    只用總統選舉估計",
@@ -445,35 +461,73 @@ def write_doc(result, validation):
              "- μ：以該選區實際得票率代入。地方選舉在 2010 年縣市合併前的舊縣市，用最接近的總統選舉換算到新縣市的參考水準。",
              "- 某陣營在某選區沒有候選人時，該觀測視為缺漏（不是 0 票）。",
              "- 無黨籍候選人：依 data/candidate_blocs.csv 的人工查證，**單一陣營支持**的無黨籍候選人計入該陣營"
-             "（例如 2018 柯文哲、2022 黃珊珊→白；2009/2014 傅崐萁、2022 鍾東錦→藍；2018 徐定禎→綠）。"
-             "跨陣營聯合推薦者（2014 柯文哲由民進黨支持、2026 高虹安與吳品叡由藍白共同支持）不計入任何陣營，"
-             "因為其得票同時反映兩個陣營的支持型態。其餘無黨籍候選人仍為「其他」。",
+             "（例如 2018 柯文哲、2022 黃珊珊→白；2018 徐定禎→綠）。"
+             "跨陣營聯合推薦者（2014 柯文哲由民進黨支持、2026 吳品叡由藍白共同支持）不計入任何陣營，"
+             "因為其得票同時反映兩個陣營的支持型態。**退黨或遭開除黨籍者一律歸「其他」**"
+             "（例如傅崐萁、鍾東錦、高虹安），其餘無黨籍候選人亦為「其他」。",
              "- 白營的估計值只在台灣民眾黨成立（2019 年 8 月）之後輸出；2018 年柯文哲的得票只用來估計台北市村里間的相對差異。",
              "- 早於該村里第一次觀測 4 年以上的年份不估計。", "",
              "## 估計出的參數（最大概似）", "",
-             "| 陣營 | σ²_總統 | σ²_地方 | τ²_村里（每年） | τ²_縣市（每年） | 觀測數 |", "|---|---|---|---|---|---|"]
+             "| 陣營 | σ²_總統 | σ²_直轄市長 | σ²_縣市長 | τ²_村里（每年） | τ²_縣市（每年） | 觀測數 |", "|---|---|---|---|---|---|---|"]
     for b, q in p.items():
-        lines.append(f"| {b} | {q['sig2_P']:.4f} | {q['sig2_L']:.4f} | {q['tau2']:.5f} | {q['tau2_county']:.5f} | {q['n_obs']:,} |")
+        lines.append(f"| {b} | {q['sig2_P']:.4f} | {q['sig2_M']:.4f} | {q['sig2_L']:.4f} | {q['tau2']:.5f} | {q['tau2_county']:.5f} | {q['n_obs']:,} |")
     lines += ["", "解讀：σ² 越大，代表該類選舉的村里得票越受「這一場」的因素影響；"
               "τ² 是長期傾向每年的變動幅度。", "",
               "- σ²_總統 的最大概似估計落在 0 的邊界：村里相對於縣市的總統得票，除抽樣誤差外，"
-              "幾乎都能由緩慢變動的長期傾向（τ²_村里）解釋。σ²_地方 明顯較大，符合地方選舉候選人效應較強的預期。",
-              "- 白營（T）的觀測只有 2024 總統、2018／2022 台北市長與 2022、2026 部分縣市，τ² 無法有效估計（落在 0），"
-              "因此 2020–2026 的白營估計幾乎不隨時間變動；τ²_縣市 借用綠營的值。這是資料不足，不代表白營支持穩定。",
+              "幾乎都能由緩慢變動的長期傾向（τ²_村里）解釋。σ²_直轄市長、σ²_縣市長 明顯較大，符合地方選舉候選人效應較強的預期；縣市長選舉（選區較小、地方派系與候選人個人因素較強）又比直轄市長大。",
+              f"- 白營（T）的觀測只有 2024 總統、2018／2022 台北市長與 2022、2026 部分縣市，τ²_村里 的估計值很小（{p['T']['tau2']:.5f}，"
+              f"約為藍營的 {p['T']['tau2'] / p['K']['tau2']:.0%}），"
+              "因此 2020–2026 的白營估計幾乎不隨時間變動；τ²_縣市 借用綠營的值。這反映資料不足，不代表白營支持穩定。",
               "- 2004 年的估計位於資料起點，只有之後的選舉可參考，不確定性較大。", ""]
     if validation:
         lines += ["## 保留樣本驗證", "",
                   "只用某場選舉**之前**的資料估計村里傾向，再給定該場選舉的實際選區得票率，預測每個村里的得票率。",
                   "指標為以有效票加權的平均絕對誤差（百分點，越小越好）。",
                   "比較基準：「一致擺盪」＝上一次同類選舉的村里得票率加上選區整體的變化；「只用選區」＝假設村里間沒有差異。", "",
-                  "| 陣營 | 選舉 | 本模型 | 一致擺盪 | 只用選區 |", "|---|---|---|---|---|"]
+                  "最後兩欄是**預測區間的校準**：實際村里得票落在本模型 80%／50% 預測區間內的比例，"
+                  "越接近 80%／50% 代表網頁「選舉預測」所顯示的不確定性越可信（偏低＝區間太窄、過度自信）。", "",
+                  "| 陣營 | 選舉 | 本模型 | 一致擺盪 | 只用選區 | 80% 區間涵蓋率 | 50% 區間涵蓋率 |", "|---|---|---|---|---|---|---|"]
         for r in validation:
-            lines.append(f"| {r['bloc']} | {r['election']} | {r['model']:.2f} | {r['uniform_swing']:.2f} | {r['county_only']:.2f} |")
+            lines.append(f"| {r['bloc']} | {r['election']} | {r['model']:.2f} | {r['uniform_swing']:.2f} | {r['county_only']:.2f} "
+                         f"| {100 * r['cov80']:.0f}% | {100 * r['cov50']:.0f}% |")
         lines.append("")
+    lines += ["## 選舉預測（網頁「情境預測」模式）", "",
+              "選舉預測可分成兩層：(1) 區域（全國或縣市）整體得票率；(2) 給定區域得票率後，各村里的分布。"
+              "本專案只做第 (2) 層，第 (1) 層由使用者以滑桿設定（例如依民調或想檢驗的情境）。", "",
+              "### 文獻依據", "",
+              "1. **第 (2) 層：一致擺盪與地方層級的變化模型。** Gelman & King (1994) 的隨機一致擺盪是本模型的觀測方程式；"
+              "Curtice & Firth (2008) 為英國 BBC／ITV 出口民調建立的方法，同樣以「地方層級的得票變化」建模、"
+              "以迴歸處理多黨的變化，並對各選區的勝負給出機率。本專案的預測區間與領先機率即是這個思路在村里層級的版本。",
+              "2. **第 (1) 層：區域得票率的預測。** Linzer (2013) 與 Heidemanns, Gelman & Morris (2020) 以動態貝氏模型"
+              "結合基本面（經濟、執政表現）與民調；Lauderdale et al. (2020) 以多層次迴歸與事後分層（MRP）"
+              "把全國民調推估到次級選區。台灣的應用如俞振華、涂志揚 (2017) 以 MRP 推估 2016 年 73 個區域立委選區，"
+              "平均絕對誤差約 5 個百分點、預測正確 61 個選區（依該文摘要）。這一層需要民調原始資料（例如 TEDS），"
+              "本專案目前沒有，因此交給使用者輸入。",
+              "3. **空間鄰近效果。** 林昌平（《東吳政治學報》）以鄰近村里的前期得票率預測村里得票，"
+              "摘要報告村里層級正確預測率約 75.72%–80.77%（原文未能在本專案取得核對）。"
+              "本模型目前沒有加入鄰近效果，可作為後續改進。", "",
+              "### 預測公式", "",
+              "```",
+              "z[v,b] = logit(p̂[v,b](最新年)) + δ[b]",
+              "Var(z[v,b]) = SE²(傾向估計) + τ²[b]·Δt + σ²[kind,b] + 1/(n[v]·p·(1−p))",
+              "δ[b]：使 Σ n[v]·logistic(z[v,b]) / Σ n[v] ＝ 設定的區域得票率（區域內所有村里同一平移）",
+              "其他 = 1 − Σ_b logistic(z[v,b])；若總和 > 1 則等比例縮放",
+              "n[v]：上一次同類選舉的有效票（作為預期有效票）",
+              "```", "",
+              "- 領先機率：每個村里依上式的常態分布抽樣 200 次，計算預測領先陣營維持領先的比例。",
+              "- kind 依預測對象選 σ²_總統、σ²_直轄市長或 σ²_縣市長。",
+              "- **驗證**：上方「保留樣本驗證」就是同一種條件式預測（只用之前的資料，給定該場的選區得票率），"
+              "誤差與 80%／50% 區間涵蓋率即代表此預測模式的準確度與不確定性是否可信。"
+              "把直轄市長與縣市長的 σ² 分開估計後，涵蓋率由 69%–97% 改善為約 78%–90%。", "",
+              "### 預測的限制", "",
+              "- 不包含區域得票率本身的不確定性；領先機率是「假如區域得票率就是設定值」的條件機率。",
+              "- 藍、綠、白各自獨立估計後再組合，不是多項式的聯合模型；「其他」是差額，可能由多位候選人組成。",
+              "- 傾向估計的標準誤包含縣市層級的共同成分，在區域校準後這部分已被吸收，所以區間略為保守。",
+              "- 強勢的地方候選人（例如家鄉效應）、新政黨或選區重劃無法由過去的傾向預測。", ""]
     lines += ["## 限制", "",
               "- 這是**總體資料（生態）推論**：估計的是村里的平均傾向，不能推論個人；"
               "也不處理村里內部組成的變化（遷入遷出）是否造成傾向改變。",
-              "- 一致擺盪是近似：強勢地方候選人在其家鄉、特定族群地區的吸票可能不一致，這部分落在 σ²_地方。",
+              "- 一致擺盪是近似：強勢地方候選人在其家鄉、特定族群地區的吸票可能不一致，這部分落在 σ²_直轄市長／σ²_縣市長。",
               "- 沒有使用民調或人口普查資料。若要估計「政黨認同」而非「投票傾向」，"
               "需要結合 TEDS 等調查資料（例如多層次迴歸與事後分層，MRP）。",
               "- 未對應到村里界的投開票所不進入模型（約 0.5–3%）。", "",
@@ -489,7 +543,18 @@ def write_doc(result, validation):
               "https://jestw.nccu.edu.tw/uploads/paper/tw/超越藍綠？政治版圖在 2014年臺北市長選舉的新應用.pdf",
               "- 〈「南方政治」的再檢驗：總統選票的分量迴歸分析〉，《選舉研究》。"
               "https://jestw.nccu.edu.tw/uploads/paper/tw/「南方政治」的再檢驗：總統選票的分量迴歸分析.pdf",
-              "", "（Converse 1966、Gelman & King 1994、Linzer 2013 的書目資訊依作者所知寫出，引用前請再核對原文。）", ""]
+              "- Curtice, J., & Firth, D. (2008). Exit polling in a cold climate: the BBC–ITV experience in Britain in 2005. "
+              "*Journal of the Royal Statistical Society: Series A*, 171(3), 509–539. https://doi.org/10.1111/j.1467-985X.2007.00536.x",
+              "- Heidemanns, M., Gelman, A., & Morris, G. E. (2020). An Updated Dynamic Bayesian Forecasting Model for the "
+              "US Presidential Election. *Harvard Data Science Review*, 2(4). https://doi.org/10.1162/99608f92.fc62f1e1",
+              "- Lauderdale, B. E., Bailey, D., Blumenau, J., & Rivers, D. (2020). Model-based pre-election polling for national "
+              "and sub-national outcomes in the US and UK. *International Journal of Forecasting*, 36(2), 399–413. "
+              "https://doi.org/10.1016/j.ijforecast.2019.05.012",
+              "- 俞振華、涂志揚（2017）。〈選舉預測：利用全國性調查推估區域立委選情〉。《東吳政治學報》，35(3)，71–120。",
+              "- 林昌平。〈空間訊息與鄰近效果：臺灣總統選舉的配適與預測分析〉。《東吳政治學報》（卷期與年份未核對）。",
+              "", "（Converse 1966、Gelman & King 1994、Linzer 2013 的書目資訊依作者所知寫出，引用前請再核對原文；"
+              "Curtice & Firth、Heidemanns et al.、Lauderdale et al.、俞振華與涂志揚的書目已以出版社或 RePEc／機構典藏頁面核對。"
+              "部分台灣期刊網站無法從建置環境連線，林昌平一文的內容僅依摘要。）", ""]
     with open(os.path.join(ROOT, "docs", "model.md"), "w", encoding="utf-8") as f:
         f.write("\n".join(lines))
 
@@ -513,7 +578,7 @@ def main():
     print(json.dumps(result["params"], indent=1))
     if validation:
         for r in validation:
-            print(f"{r['bloc']} {r['election']}: model {r['model']:.2f}  swing {r['uniform_swing']:.2f}  county {r['county_only']:.2f}")
+            print(f"{r['bloc']} {r['election']}: model {r['model']:.2f}  swing {r['uniform_swing']:.2f}  county {r['county_only']:.2f}  cov80 {r['cov80']:.2f} cov50 {r['cov50']:.2f}")
 
 
 if __name__ == "__main__":
